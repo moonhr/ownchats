@@ -261,11 +261,16 @@ function needsYou(ctx: Ctx, campaigns: Campaign[], missed: Map<number, MissedCom
 }
 
 /** Says the state and changes it. The form sends the state wanted, so a double click or an old tab can't flip it back. */
-function campaignSwitch(c: Campaign, calls: number | null = null, show: Show = "all"): Html {
+export function campaignSwitch(c: Campaign, calls: number | null = null, show: Show = "all", from: "list" | "campaign" = "list"): Html {
   const saves = calls === null ? "" : ` It saves ${callsWords(calls)}, and comments`;
   const ask = `Turn off ${c.name}?${saves || " Comments"} that arrive while it is off get no DM.`;
   return html`<form class="switch-form" method="post" action="/dashboard/campaigns/${c.id}/switch"${c.active ? html` data-ask="${ask}" onsubmit="return confirm(this.dataset.ask)"` : ""}>
-    <input type="hidden" name="active" value="${c.active ? "off" : "on"}">${show !== "all" ? html`<input type="hidden" name="show" value="${show}">` : ""}<button class="switch${c.active ? " on" : ""}" role="switch" aria-checked="${c.active ? "true" : "false"}" title="${c.active ? `On${calls === null ? "" : `, costing ${callsWords(calls)}`}. Click to turn off.` : "Off. Click to turn on."}">${c.active ? "on" : "off"}</button></form>`;
+    <input type="hidden" name="active" value="${c.active ? "off" : "on"}">${show !== "all" ? html`<input type="hidden" name="show" value="${show}">` : ""}${from === "campaign" ? html`<input type="hidden" name="from" value="campaign">` : ""}<button class="switch${c.active ? " on" : ""}" role="switch" aria-checked="${c.active ? "true" : "false"}" title="${c.active ? `On${calls === null ? "" : `, costing ${callsWords(calls)}`}. Click to turn off.` : "Off. Click to turn on."}">${c.active ? "on" : "off"}</button></form>`;
+}
+
+/** What a switch just did, next to the campaign it changed. */
+export function switchedNote(c: Campaign): Html {
+  return html`<p class="small ${c.active ? "ok" : "warn"}" role="status">${c.active ? "Turned on. It answers new comments from now on." : "Turned off. New comments on it get no DM until you turn it back on."}</p>`;
 }
 
 /** "Not for a campaign" on a flagged post: stop flagging it. */
@@ -311,8 +316,11 @@ export async function switchCampaign(ctx: Ctx, request: Request, id: number): Pr
   const wanted = String(form.get("active") ?? "");
   const show = showFrom(String(form.get("show") ?? ""));
   const filter = show === "all" ? "" : `show=${show}&`;
-  if (wanted !== "on" && wanted !== "off") return redirect(`/dashboard${filter ? `?${filter.slice(0, -1)}` : ""}`);
+  // A switch on the campaign's own page stays there.
+  const own = form.get("from") === "campaign" ? `/dashboard/campaigns/${id}` : null;
+  if (wanted !== "on" && wanted !== "off") return redirect(own ?? `/dashboard${filter ? `?${filter.slice(0, -1)}` : ""}`);
   await setCampaignActive(ctx.db, id, wanted === "on", ctx.now());
+  if (own) return redirect(`${own}?switched=1`);
   // Back to the same row, in the same filter, which says what changed; the page's script puts the scroll back where it was.
   return redirect(`/dashboard?${filter}switched=${id}#c-${id}`);
 }
@@ -426,10 +434,13 @@ function recentLine(c: Campaign, postedAt: number | null, recent: CampaignRecent
 /** How long comments are kept, so "no matching comment" can say over what period. */
 const KEPT_COMMENTS = 30 * DAY;
 
+/** Drops "switched" from the address, so a reload doesn't confirm the switch again. */
+export const DROP_SWITCHED = `try{const u=new URL(location.href);if(u.searchParams.has('switched')){u.searchParams.delete('switched');history.replaceState(null,'',u.pathname+u.search+u.hash)}}catch(_){}`;
+
 /** Keeps the scroll where it was across a switch, so the row stays under the pointer, and drops "switched" from the address. */
 const KEEP_SCROLL = `document.addEventListener('submit',e=>{if(!e.defaultPrevented&&e.target.matches('form.switch-form')){try{sessionStorage.setItem('ownchats-y',String(scrollY))}catch(_){}}});
 try{const y=sessionStorage.getItem('ownchats-y');if(y!==null){sessionStorage.removeItem('ownchats-y');addEventListener('load',()=>scrollTo(0,Number(y)));}}catch(_){}
-try{const u=new URL(location.href);if(u.searchParams.has('switched')){u.searchParams.delete('switched');history.replaceState(null,'',u.pathname+u.search+u.hash)}}catch(_){}`;
+${DROP_SWITCHED}`;
 
 export async function dashboardHome(ctx: Ctx, switched: string | null = null, showParam: string | null = null): Promise<Response> {
   const show = showFrom(showParam);
@@ -483,9 +494,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
       <div class="body">
       <div class="row"><h3 style="flex:1 1 auto"><a href="/dashboard/campaigns/${c.id}">${c.name}</a>${c.videoId ? html` <span class="muted small">${c.videoId}</span>` : ""}</h3>${c.active ? "" : html`<span class="pill off" title="${recent.get(c.id)?.offSince ? `Turned off ${dayWords(recent.get(c.id)!.offSince!, now, tz)}, at ${fmtTime(recent.get(c.id)!.offSince, tz)}` : "Off"}">Off</span>`}${quiet !== null ? html`<span class="pill quiet">No comment in ${quiet >= 30 && !recent.get(c.id)?.lastComment ? "30+ days" : plural(quiet, "day")}</span>` : ""}<span class="muted small" title="Started ${fmtTime(c.createdAt, tz)}">Started ${dayWords(c.createdAt, now, tz)}</span>
         ${campaignSwitch(c, c.active ? campaignCalls(c, postedAt(c), now) : null, show)}</div>
-      ${justSwitched
-        ? html`<p class="small ${c.active ? "ok" : "warn"}" role="status">${c.active ? "Turned on. It answers new comments from now on." : "Turned off. New comments on it get no DM until you turn it back on."}</p>`
-        : ""}
+      ${justSwitched ? switchedNote(c) : ""}
       ${recentLine(c, postedAt(c), recent.get(c.id), now, tz)}
       <p class="muted small">${askLine(c)}</p>
       ${p?.waitingOnYou ? html`<p class="small"><a class="warn" href="/dashboard/campaigns/${c.id}#to-check">Waiting on you: ${p.waitingOnYou}</a></p>` : ""}

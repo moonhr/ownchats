@@ -299,6 +299,37 @@ describe("the on/off switch", () => {
     expect(await isOn(id)).toBe(true);
   });
 
+  it("works from the campaign's own page and stays there", async () => {
+    const id = await w.campaign();
+    const own = async (query = "") => (await w.fetch(`/dashboard/campaigns/${id}${query}`, { headers: { cookie } })).text();
+    const send = (active: string) => w.fetch(`/dashboard/campaigns/${id}/switch`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ active, from: "campaign" }),
+    });
+    const on = await own();
+    expect(on).toContain(`action="/dashboard/campaigns/${id}/switch"`);
+    expect(on).toContain('name="from" value="campaign"');
+    expect(on).toContain('role="switch" aria-checked="true"');
+    expect(on).toContain('data-ask="Turn off ');
+
+    const off = await send("off");
+    expect(off.status).toBe(303);
+    expect(off.headers.get("location")).toBe(`/dashboard/campaigns/${id}?switched=1`);
+    expect(await isOn(id)).toBe(false);
+    const after = await own("?switched=1");
+    expect(after).toContain("Turned off. New comments on it get no DM until you turn it back on.");
+    expect(after).toContain('role="switch" aria-checked="false"');
+    expect(after).not.toContain('data-ask="Turn off ');
+    expect(await own()).not.toContain('role="status"');
+
+    expect((await send("nonsense")).headers.get("location")).toBe(`/dashboard/campaigns/${id}`);
+    expect(await isOn(id)).toBe(false);
+    await send("on");
+    expect(await isOn(id)).toBe(true);
+    expect(await own("?switched=1")).toContain("Turned on. It answers new comments from now on.");
+  });
+
   it("asks before turning off, not before turning on", async () => {
     const id = await w.campaign({ name: `Quote " name` });
     const on = await home();
