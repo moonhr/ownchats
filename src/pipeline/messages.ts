@@ -183,6 +183,9 @@ async function handleTap(ctx: Ctx, ev: InboundEvent, prefix: string): Promise<vo
  * otherwise the campaign's follow check if it has one, then the link or the email step.
  */
 async function pastOpening(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string, typed = false): Promise<void> {
+  // The gate released the link and Meta has not taken it yet: send it, with no new
+  // check, whatever the gate or the campaign says now.
+  if (conversation.gate_passed_at) return passGate(ctx, conversation, campaign, reason);
   const gate = gateConfig(ctx.settings);
   if (gateApplies(gate, campaign, conversation.first_sent_at ?? conversation.created_at)) return gateOpening(ctx, conversation, campaign, reason, typed);
   if (campaign.followCheck) return followStep(ctx, conversation, campaign, reason);
@@ -253,8 +256,6 @@ const MEASURE_AT = [2 * DAY, 7 * DAY];
  * the link, as without the gate.
  */
 async function gateOpening(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string, typed: boolean): Promise<void> {
-  // The link was released and Meta has not taken it yet: send it, with no new check.
-  if (conversation.gate_passed_at) return passGate(ctx, conversation, campaign, reason);
   const cfg = gateConfig(ctx.settings);
   const arm = conversation.gate_arm ?? (await gateArm(cfg.percent, conversation.ig_user_id));
   const follows = await checkFollow(ctx, conversation, campaign);
@@ -315,15 +316,16 @@ async function askInGate(ctx: Ctx, conversation: Conversation, campaign: Campaig
 
 /**
  * The link (or the email question) for someone in the gate, once. It is taken first,
- * so a tap and a recheck at the same moment can't both send it. A send that fails
- * for good gives it back, for their next tap, and a tap sends a refused one at once
- * when its next try is not about to run.
+ * so a tap and a recheck at the same moment can't both send it. Taking it drops
+ * whatever was waiting to be sent: an ask, or an earlier try at the link, which a tap
+ * replaces when the next one is not about to run. A send that fails for good gives it
+ * back, for their next tap.
  */
 async function passGate(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string): Promise<void> {
   const now = ctx.now();
   const taken = await ctx.db
     .prepare(
-      `UPDATE conversations SET gate_passed_at = ?1, recheck_at = NULL
+      `UPDATE conversations SET gate_passed_at = ?1, recheck_at = NULL, ${CLEAR_PENDING}
        WHERE id = ?2 AND state IN (SELECT value FROM json_each(?3))
          AND (gate_passed_at IS NULL OR (pending_at IS NULL AND gate_passed_at < ?4) OR pending_at > ?5) RETURNING id`,
     )

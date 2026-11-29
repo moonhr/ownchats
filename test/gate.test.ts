@@ -319,6 +319,56 @@ describe("a link already on its way", () => {
     expect(messages(p.id).some((m) => m.text.includes("followers"))).toBe(false);
   });
 
+  it("goes once when two taps replace a refused try at the same moment", async () => {
+    await switchGate(50);
+    const p = await person("open");
+    const id = await campaign();
+    await w.sendComment(w.comment("agents", p));
+    w.meta.failNext("sendMessage", new MetaError("Application request limit reached", 403, 4));
+    await w.tap(p.id, open(id));
+    w.clock.advance(MINUTE / 2);
+    const slow = holdNextSend();
+    const first = w.tap(p.id, open(id));
+    await slow.inside;
+    await w.tap(p.id, open(id));
+    slow.release();
+    await first;
+    await later(HOUR);
+    expect(links(p.id)).toHaveLength(1);
+  });
+
+  it("can still be had after it fails for good with an ask left waiting", async () => {
+    await switchGate(50);
+    const p = await person("gate");
+    const id = await campaign();
+    await commentAndTap(p, id);
+    w.meta.failNext("sendMessage", busy());
+    await w.tap(p.id, follow(id));
+    w.meta.followers.add(p.id);
+    w.clock.advance(MINUTE / 3);
+    w.meta.failNext("sendMessage", new MetaError("this person can't be messaged right now", 400, 551));
+    await w.tap(p.id, follow(id));
+    expect(links(p.id)).toHaveLength(0);
+    await later(10 * MINUTE);
+    await w.tap(p.id, follow(id));
+    expect(links(p.id)).toHaveLength(1);
+  });
+
+  it("is what a tap sends once the gate is off, not a campaign's own follow ask", async () => {
+    await switchGate(50);
+    const p = await person("open");
+    const id = await campaign({ followCheck: true });
+    await w.sendComment(w.comment("agents", p));
+    w.meta.failNext("sendMessage", busy());
+    await w.tap(p.id, open(id));
+    w.meta.failNext("sendMessage", new MetaError("this person can't be messaged right now", 400, 551));
+    await later(3 * MINUTE);
+    await switchGate(0);
+    await w.tap(p.id, open(id));
+    expect(links(p.id)).toHaveLength(1);
+    expect(messages(p.id)).toHaveLength(1);
+  });
+
   it("goes at once on a tap when its next try is far off", async () => {
     await switchGate(50);
     const p = await person("open");
