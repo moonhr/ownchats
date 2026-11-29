@@ -17,8 +17,8 @@ import {
   type CommentLine,
   type CommentTally,
 } from "../stats";
-import { activityTable, EMAIL_MODE_LABEL, healthBanner, KIND_LABEL, shortcutNote } from "./dashboard";
-import { fmtCount, fmtTime, html, page, plural, redirect, type Html } from "./html";
+import { activityTable, campaignCalls, campaignSwitch, DROP_SWITCHED, EMAIL_MODE_LABEL, healthBanner, KIND_LABEL, shortcutNote, switchedNote } from "./dashboard";
+import { fmtCount, fmtTime, html, page, plural, raw, redirect, type Html } from "./html";
 import { timeZoneOf } from "../time";
 
 const COMMENTS_PER_PAGE = 100;
@@ -361,8 +361,9 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
     campaign.name,
     html`${healthBanner(ctx)}
       <div class="row"><h1 style="flex:1">${campaign.name}${campaign.videoId ? html` <span class="muted small">${campaign.videoId}</span>` : ""}</h1>
-        <span class="pill ${campaign.active ? "sent" : "skipped"}">${campaign.active ? "on" : "off"}</span>
+        ${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}
         <a class="button secondary" href="${base}/edit">Edit</a></div>
+      ${url.searchParams.has("switched") ? switchedNote(campaign) : ""}
       <div class="card row" style="align-items:flex-start;flex-wrap:nowrap">
         ${media?.thumbnailUrl ? html`<img src="${media.thumbnailUrl}" alt="" width="64" height="64" style="flex:none;object-fit:cover;border-radius:6px">` : ""}
         <div style="min-width:0">
@@ -433,7 +434,8 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         : ""}
 
       <details style="margin-top:28px"><summary>Activity log for this campaign</summary>
-        <div style="overflow-x:auto">${activityTable(activity, new Map([[campaign.id, campaign.name]]), tz)}</div></details>`,
+        <div style="overflow-x:auto">${activityTable(activity, new Map([[campaign.id, campaign.name]]), tz)}</div></details>
+      <script>${raw(DROP_SWITCHED)}</script>`,
     { nav: "campaigns" },
   );
 }
