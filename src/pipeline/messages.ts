@@ -24,12 +24,13 @@ import {
 } from "../campaigns";
 import { trackingBase, trackLinks } from "../clicks";
 import { log, logStatement, type Ctx } from "../context";
+import { GATE_TYPED_ASKS, gateApplies, gateArm, gateAsk, gateConfig } from "../gate";
 import { deliverNow, queueLeadCreated, webhookConfig } from "../leadwebhook";
 import { extractEmail, saysExactly } from "../match";
 import { explainError, MetaError, sendWithFallback, type OutMessage } from "../meta/client";
 import { messagePlan, nextTry, retryLog } from "../retry";
 import { shortcutKeywords } from "../settings";
-import { paused } from "../throttle";
+import { backgroundAllowed, paused } from "../throttle";
 import { DAY, HOUR, MESSAGING_WINDOW, MINUTE } from "../time";
 import { claimConversation, getConversation, openConversation, releaseClaim, type Conversation } from "./conversations";
 
@@ -54,8 +55,9 @@ const person = (c: Conversation): Person => ({ name: c.name, username: c.usernam
 const askOnOpen = (ctx: Ctx): boolean => trackingBase(ctx) !== null;
 
 /**
- * The DM state machine. It only ever answers something the person just did, so
- * every message it sends is inside Meta's 24-hour window.
+ * The DM state machine. It answers something the person just did, or, in the follow
+ * gate, a recheck that finds they have followed since; either way every message it
+ * sends is inside Meta's 24-hour window.
  */
 export async function handleInbound(ctx: Ctx, ev: InboundEvent): Promise<void> {
   if (ev.isEcho || ev.senderId === ctx.settings.ig_user_id) return;
@@ -77,13 +79,21 @@ export async function handleInbound(ctx: Ctx, ev: InboundEvent): Promise<void> {
   const open = await openConversation(ctx.db, ev.senderId, ctx.now() - 7 * DAY);
   const campaign = open ? await getCampaign(ctx.db, open.campaign_id) : null;
   if (open && campaign && !tooLateToAnswer(open, text, ev.timestamp)) {
-    const button = open.state === "opened" ? campaign.openingButton : FOLLOW_STATES.includes(open.state) ? campaign.followButton : null;
-    if (button !== null) {
+    const buttons =
+      open.state === "opened"
+        ? [campaign.openingButton]
+        : !FOLLOW_STATES.includes(open.state)
+          ? null
+          : open.gate_arm === "gate"
+            ? gateConfig(ctx.settings).asks.map((a) => a.button)
+            : [campaign.followButton];
+    if (buttons !== null) {
       // They wrote instead of tapping: that counts the same, for either button, when
       // it answers it. Anything else is an ordinary DM to the owner.
-      if (answersButton(open, campaign, button, shortcutKeywords(ctx.settings), text, ev.timestamp)) {
+      if (answersButton(open, campaign, buttons, shortcutKeywords(ctx.settings), text, ev.timestamp)) {
         await touch(ctx, open, ev.timestamp);
-        if (open.state === "opened") return pastOpening(ctx, open, campaign, "reply instead of tap");
+        if (open.state === "opened") return pastOpening(ctx, open, campaign, "reply instead of tap", true);
+        if (open.gate_arm === "gate") return gateStep(ctx, open, campaign, "reply instead of tap", true);
         return followStep(ctx, open, campaign, "reply instead of tap");
       }
       await log(ctx, { kind: "tap", outcome: "skipped", reason: "a DM that doesn't answer the button", campaignId: campaign.id, igUserId: open.ig_user_id, username: open.username });
@@ -109,6 +119,7 @@ export async function handleInbound(ctx: Ctx, ev: InboundEvent): Promise<void> {
 }
 
 const FOLLOW_STATES: ConversationState[] = ["awaiting_follow", "follow_reasked"];
+const isFollowState = (state: ConversationState) => FOLLOW_STATES.includes(state);
 /** How long after a button any written reply still counts as the tap. */
 const REPLY_AS_TAP_WINDOW = HOUR;
 
@@ -118,11 +129,18 @@ const REPLY_AS_TAP_WINDOW = HOUR;
  * campaign's keyword ("Send me the link", "skills!"). Someone who commented and later
  * writes to the owner about something else must not get the link.
  */
-function answersButton(conversation: Conversation, campaign: Campaign, button: string, shortcuts: string[], text: string, at: number): boolean {
+function answersButton(conversation: Conversation, campaign: Campaign, buttons: string[], shortcuts: string[], text: string, at: number): boolean {
   // The opening button went out with the first DM; a follow ask is the conversation's latest step.
-  const askedAt = conversation.state === "opened" ? (conversation.first_sent_at ?? conversation.updated_at) : conversation.updated_at;
+  // In the gate, from the last ask: each typed message touches the conversation, and
+  // someone chatting on must not keep the window open for good.
+  const askedAt =
+    conversation.state === "opened"
+      ? (conversation.first_sent_at ?? conversation.updated_at)
+      : conversation.gate_arm === "gate"
+        ? (conversation.recheck_from ?? conversation.updated_at)
+        : conversation.updated_at;
   if (at - askedAt <= REPLY_AS_TAP_WINDOW) return true;
-  return saysExactly(text, [fill(button, person(conversation)), ...campaign.keywords, ...shortcuts]);
+  return saysExactly(text, [...buttons.map((b) => fill(b, person(conversation))), ...campaign.keywords, ...shortcuts]);
 }
 const EMAIL_STATES: ConversationState[] = ["awaiting_email", "reasked"];
 /** How long after the email question a message with no email in it still counts as the answer. */
@@ -148,17 +166,28 @@ async function handleTap(ctx: Ctx, ev: InboundEvent, prefix: string): Promise<vo
   await touch(ctx, conversation, ev.timestamp);
   const who = { campaignId: campaign.id, igUserId: ev.senderId, username: conversation.username };
   const follow = prefix === FOLLOW_PAYLOAD_PREFIX;
-  if (follow ? !FOLLOW_STATES.includes(conversation.state) : conversation.state !== "opened") {
+  // Someone the gate is holding gets the same answer from either button.
+  const held = conversation.gate_arm === "gate" && FOLLOW_STATES.includes(conversation.state);
+  if (!held && (follow ? !FOLLOW_STATES.includes(conversation.state) : conversation.state !== "opened")) {
     await log(ctx, { kind: "tap", outcome: "skipped", reason: "button already tapped", ...who });
     return;
   }
   await log(ctx, { kind: "tap", outcome: "received", ...(follow ? { reason: "follow button" } : {}), ...who });
-  if (follow) return followStep(ctx, conversation, campaign, "after the follow tap");
-  await pastOpening(ctx, conversation, campaign, "after the tap");
+  if (held) return gateStep(ctx, conversation, campaign, follow ? "after the follow tap" : "after the tap");
+  if (!follow) return pastOpening(ctx, conversation, campaign, "after the tap");
+  await followStep(ctx, conversation, campaign, "after the follow tap");
 }
 
-/** The opening button was tapped (or answered): the follow check if the campaign has one, then the link or the email step. */
-async function pastOpening(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string): Promise<void> {
+/**
+ * The opening button was tapped (or answered): the follow gate when it is on,
+ * otherwise the campaign's follow check if it has one, then the link or the email step.
+ */
+async function pastOpening(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string, typed = false): Promise<void> {
+  // The gate released the link and Meta has not taken it yet: send it, with no new
+  // check, whatever the gate or the campaign says now.
+  if (conversation.gate_passed_at) return passGate(ctx, conversation, campaign, reason);
+  const gate = gateConfig(ctx.settings);
+  if (gateApplies(gate, campaign, conversation.first_sent_at ?? conversation.created_at)) return gateOpening(ctx, conversation, campaign, reason, typed);
   if (campaign.followCheck) return followStep(ctx, conversation, campaign, reason);
   await learnProfile(ctx, conversation);
   return advance(ctx, conversation, campaign, afterOpening(campaign, person(conversation), askOnOpen(ctx)), reason);
@@ -211,6 +240,203 @@ async function checkFollow(ctx: Ctx, conversation: Conversation, campaign: Campa
       : logStatement(ctx, { kind: "follow", outcome: "received", reason: status.follows ? "follows" : "not following", ...who }),
   ]);
   return status.follows;
+}
+
+/** States in which the link has not gone out yet and the person can still be sent it by the gate. */
+const GATE_WAITING: ConversationState[] = ["opened", "awaiting_follow", "follow_reasked"];
+
+/** The gate's rechecks after an ask, which send the link to someone who followed and didn't tap again. */
+const RECHECKS = [5 * MINUTE, HOUR];
+/** The later checks, from the first one: they record who follows and send nothing. */
+const MEASURE_AT = [2 * DAY, 7 * DAY];
+
+/**
+ * The first check of someone in the follow gate: their half, and whether they follow,
+ * read once for both halves. The gate half is asked to follow first; the other gets
+ * the link, as without the gate.
+ */
+async function gateOpening(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string, typed: boolean): Promise<void> {
+  const cfg = gateConfig(ctx.settings);
+  const arm = conversation.gate_arm ?? (await gateArm(cfg.percent, conversation.ig_user_id));
+  const follows = await checkFollow(ctx, conversation, campaign);
+  // A failed check leaves the name unknown too.
+  if (follows === null) await learnProfile(ctx, conversation);
+  await recordFirstCheck(ctx, conversation, arm, follows);
+  if (arm === "gate" && follows === false) return askInGate(ctx, conversation, campaign, typed);
+  return passGate(ctx, conversation, campaign, follows === null ? "follow check failed" : reason);
+}
+
+/** Their half and what the first check said. Someone not following is checked again later. */
+async function recordFirstCheck(ctx: Ctx, conversation: Conversation, arm: "gate" | "open", follows: boolean | null): Promise<void> {
+  const now = ctx.now();
+  conversation.gate_arm = arm;
+  await ctx.db
+    .prepare(
+      `UPDATE conversations SET gate_arm = ?1, gate_checked_at = COALESCE(gate_checked_at, ?2),
+         follows_first = CASE WHEN gate_checked_at IS NULL THEN ?3 ELSE follows_first END,
+         measure_at = CASE WHEN gate_checked_at IS NULL THEN ?4 ELSE measure_at END WHERE id = ?5`,
+    )
+    .bind(arm, now, follows === null ? null : follows ? 1 : 0, follows === false ? now + MEASURE_AT[0]! : null, conversation.id)
+    .run();
+}
+
+/**
+ * A tap (or a reply) from someone the gate asked to follow. Following, or when
+ * Meta's check fails, or once the gate no longer covers them (switched off, or off and
+ * on again since their DM): the link. Otherwise the next ask; the last one repeats.
+ * Typed messages get an ask twice at most, then they are left for the owner to answer.
+ */
+async function gateStep(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string, typed = false): Promise<void> {
+  if (conversation.gate_passed_at) return passGate(ctx, conversation, campaign, reason);
+  if (!covered(ctx, conversation, campaign)) {
+    await learnProfile(ctx, conversation);
+    return passGate(ctx, conversation, campaign, "follow gate switched off");
+  }
+  const follows = await checkFollow(ctx, conversation, campaign);
+  if (follows !== false) return passGate(ctx, conversation, campaign, follows ? reason : "follow check failed");
+  if (typed && conversation.gate_typed >= GATE_TYPED_ASKS) {
+    await log(ctx, { kind: "tap", outcome: "skipped", reason: "typed again without a follow, left for you", campaignId: campaign.id, igUserId: conversation.ig_user_id, username: conversation.username });
+    return;
+  }
+  await askInGate(ctx, conversation, campaign, typed);
+}
+
+/** Whether the gate, as set now, still covers a DM it started on. */
+function covered(ctx: Ctx, conversation: Conversation, campaign: Campaign): boolean {
+  return gateApplies(gateConfig(ctx.settings), campaign, conversation.first_sent_at ?? conversation.created_at);
+}
+
+/** Sends the next ask. send() counts it and sets the rechecks, retried or not. */
+async function askInGate(ctx: Ctx, conversation: Conversation, campaign: Campaign, typed: boolean): Promise<void> {
+  const n = conversation.follow_asked + 1;
+  const next = gateAsk(gateConfig(ctx.settings), campaign, person(conversation), n);
+  if (typed) await ctx.db.prepare("UPDATE conversations SET gate_typed = gate_typed + 1 WHERE id = ?").bind(conversation.id).run();
+  await send(ctx, conversation, campaign, next.message, next.state, n === 1 ? "asked to follow" : "asked to follow again", "message");
+}
+
+/**
+ * The link (or the email question) for someone in the gate, once. It is taken first,
+ * so a tap and a recheck at the same moment can't both send it. Taking it drops
+ * whatever was waiting to be sent: an ask, or an earlier try at the link, which a tap
+ * replaces when the next one is not about to run. A send that fails for good gives it
+ * back, for their next tap.
+ */
+async function passGate(ctx: Ctx, conversation: Conversation, campaign: Campaign, reason: string): Promise<void> {
+  const now = ctx.now();
+  const taken = await ctx.db
+    .prepare(
+      `UPDATE conversations SET gate_passed_at = ?1, recheck_at = NULL, ${CLEAR_PENDING}
+       WHERE id = ?2 AND state IN (SELECT value FROM json_each(?3))
+         AND (gate_passed_at IS NULL OR (pending_at IS NULL AND gate_passed_at < ?4) OR pending_at > ?5) RETURNING id`,
+    )
+    .bind(now, conversation.id, JSON.stringify(GATE_WAITING), now - RETRY_LOCK, now + RETRY_LOCK)
+    .first();
+  if (!taken) {
+    await log(ctx, { kind: "tap", outcome: "skipped", reason: "link already on its way", campaignId: campaign.id, igUserId: conversation.ig_user_id, username: conversation.username });
+    return;
+  }
+  const next = afterOpening(campaign, person(conversation), askOnOpen(ctx));
+  const sent = await send(ctx, conversation, campaign, next.message, next.state, reason, LINK_STATES.includes(next.state) ? "link" : "message");
+  if (!sent) await ctx.db.prepare("UPDATE conversations SET gate_passed_at = NULL WHERE id = ? AND pending_message IS NULL").bind(conversation.id).run();
+}
+
+/** The Cron takes at most this many due checks at a time, and keeps them from the next run for a while. */
+const CHECK_LOCK = 2 * MINUTE;
+/** D1 queries a run must still have to take on a recheck or a later check, so the rest of the run keeps its room. */
+const RECHECK_ROOM = 20;
+const MEASURE_ROOM = 10;
+
+/**
+ * Called by the Cron: checks again those the gate asked to follow, 5 minutes and an
+ * hour after the ask, and sends the link to anyone who follows now. Only inside the
+ * 24 hours their last tap or message opened, and never on a failed check: they get
+ * the link on their next tap.
+ */
+export async function recheckGated(ctx: Ctx, limit: number): Promise<void> {
+  if (!ctx.meta || !backgroundAllowed(ctx.load, ctx.now(), "high") || ctx.budget.queriesLeft < RECHECK_ROOM) return;
+  const now = ctx.now();
+  const { results } = await ctx.db
+    .prepare(
+      `UPDATE conversations SET recheck_at = ?1
+       WHERE id IN (SELECT id FROM conversations WHERE recheck_at IS NOT NULL AND recheck_at <= ?2 ORDER BY recheck_at LIMIT ?3)
+       RETURNING *`,
+    )
+    .bind(now + CHECK_LOCK, now, limit)
+    .all<Conversation>();
+  for (const row of results) {
+    // Left taken: a later run picks it up.
+    if (ctx.budget.left < 2 || ctx.budget.queriesLeft < RECHECK_ROOM) break;
+    const campaign = await getCampaign(ctx.db, row.campaign_id);
+    const open = row.last_inbound_at !== null && ctx.now() - row.last_inbound_at < MESSAGING_WINDOW;
+    const waiting = !!campaign?.active && covered(ctx, row, campaign) && open && !row.gate_passed_at && FOLLOW_STATES.includes(row.state);
+    const follows = waiting ? await checkFollow(ctx, row, campaign) : null;
+    if (waiting && follows) {
+      await passGate(ctx, row, campaign, "followed, found on a recheck");
+      continue;
+    }
+    const from = row.recheck_from ?? now;
+    const next = waiting ? (RECHECKS.map((after) => from + after).find((at) => at > ctx.now()) ?? null) : null;
+    // An ask sent while this one was checking has set its own rechecks: left as they are.
+    await ctx.db.prepare("UPDATE conversations SET recheck_at = ? WHERE id = ? AND recheck_from IS ?").bind(next, row.id, row.recheck_from).run();
+  }
+}
+
+/** How often a later check Meta didn't answer is tried, and how long apart. */
+const MEASURE_TRIES = 3;
+const MEASURE_RETRY = 6 * HOUR;
+
+type MeasureRow = Conversation & { gate_checked_at: number | null; measure_stage: number; measure_tries: number };
+
+/**
+ * Called by the Cron: records whether those who didn't follow at their first check
+ * follow 48 hours and 7 days later, and whether they had the link by 48 hours.
+ * Records only: nothing is sent. Held back when Meta's rate limit is near.
+ */
+export async function measureFollows(ctx: Ctx, limit: number): Promise<void> {
+  if (!ctx.meta || !backgroundAllowed(ctx.load, ctx.now(), "low") || ctx.budget.queriesLeft < MEASURE_ROOM) return;
+  const now = ctx.now();
+  const { results } = await ctx.db
+    .prepare(
+      `UPDATE conversations SET measure_at = ?1
+       WHERE id IN (SELECT id FROM conversations WHERE measure_at IS NOT NULL AND measure_at <= ?2 ORDER BY measure_at LIMIT ?3)
+       RETURNING *`,
+    )
+    .bind(now + CHECK_LOCK, now, limit)
+    .all<MeasureRow>();
+  for (const row of results) {
+    if (ctx.budget.queriesLeft < 2 || !ctx.budget.take()) break;
+    const late = row.measure_stage === 0 ? "48 hours" : "7 days";
+    let follows: boolean | null = null;
+    let problem = "Meta did not say whether they follow";
+    let detail: string | null = null;
+    try {
+      follows = (await ctx.meta.getFollowStatus(row.ig_user_id)).follows;
+    } catch (err) {
+      ({ reason: problem, detail } = explainError(err));
+    }
+    const failed = follows === null && row.measure_tries + 1 < MEASURE_TRIES;
+    const found = follows === null ? null : follows ? 1 : 0;
+    // After the 48-hour check, or giving up on it, comes the 7-day one.
+    const seventh = row.gate_checked_at === null ? null : row.gate_checked_at + MEASURE_AT[1]!;
+    const update = failed
+      ? ctx.db.prepare("UPDATE conversations SET measure_at = ?, measure_tries = measure_tries + 1 WHERE id = ?").bind(ctx.now() + MEASURE_RETRY, row.id)
+      : row.measure_stage === 0
+        ? ctx.db
+            .prepare("UPDATE conversations SET follows_48h = ?, link_48h = ?, measure_stage = 1, measure_tries = 0, measure_at = ? WHERE id = ?")
+            .bind(found, LINK_STATES.includes(row.state) ? 1 : 0, seventh, row.id)
+        : ctx.db.prepare("UPDATE conversations SET follows_7d = ?, measure_at = NULL WHERE id = ?").bind(found, row.id);
+    const who = { campaignId: row.campaign_id, igUserId: row.ig_user_id, username: row.username };
+    await ctx.db.batch([
+      update,
+      logStatement(
+        ctx,
+        follows === null
+          ? // Not "failed": nothing the person was owed went wrong, so the campaign's failures don't count it.
+            { kind: "follow_later", outcome: "skipped", reason: `${late}: ${problem}`, ...who, detail }
+          : { kind: "follow_later", outcome: "received", reason: `${late}: ${follows ? "follows" : "not following"}`, ...who },
+      ),
+    ]);
+  }
 }
 
 /** An email the person gave before, with the wording they agreed to and when. */
@@ -414,17 +640,23 @@ async function dmKeyword(ctx: Ctx, campaign: Campaign, ev: InboundEvent): Promis
     return;
   }
   // They wrote first, so Meta already answers whether they follow: the check needs no button here.
+  const gate = gateConfig(ctx.settings);
+  const arm = gateApplies(gate, campaign, ctx.now()) ? await gateArm(gate.percent, ev.senderId) : null;
   let profile: Person = {};
   let follows: boolean | null = null;
   if (ctx.budget.take()) {
-    if (campaign.followCheck) {
+    if (campaign.followCheck || arm) {
       const status = await ctx.meta!.getFollowStatus(ev.senderId).catch(() => null);
       if (status) ({ follows, ...profile } = status);
     } else {
       profile = await ctx.meta!.getProfile(ev.senderId).catch(() => ({}));
     }
   }
-  const first = firstMessage(campaign, "dm", profile, follows, askOnOpen(ctx));
+  const first =
+    arm === "gate" && follows === false
+      ? gateAsk(gate, campaign, profile, 1)
+      : // The gate, while on, replaces the campaign's own check.
+        firstMessage(arm ? { ...campaign, followCheck: false } : campaign, "dm", profile, follows, askOnOpen(ctx));
   const claimed = await claimConversation(ctx.db, {
     campaignId: campaign.id,
     igUserId: ev.senderId,
@@ -451,16 +683,24 @@ async function dmKeyword(ctx: Ctx, campaign: Campaign, ev: InboundEvent): Promis
     last_inbound_at: ev.timestamp,
     follow_asked: 0,
     follows: null,
+    gate_arm: null,
+    gate_typed: 0,
+    recheck_from: null,
+    gate_passed_at: null,
     created_at: ctx.now(),
     updated_at: ctx.now(),
   };
   if (profile.name) await ctx.db.prepare("UPDATE conversations SET name = ? WHERE id = ?").bind(profile.name, claimed).run();
+  // Before the send, which counts an ask and sets its rechecks by the half.
+  if (arm) await recordFirstCheck(ctx, conversation, arm, follows);
   const asked = first.state === "awaiting_follow";
   const reason = asked ? "DM keyword, asked to follow" : "DM keyword";
   const ok = await send(ctx, conversation, campaign, first.message, first.state, reason, LINK_STATES.includes(first.state) ? "link" : "message", { firstSent: true });
   if (!ok) return releaseClaim(ctx.db, conversation.id);
   if (follows !== null) {
-    await ctx.db.prepare("UPDATE conversations SET follows = ?, follow_asked = ? WHERE id = ?").bind(follows ? 1 : 0, asked ? 1 : 0, claimed).run();
+    // In the gate, send() counted the ask already.
+    const count = arm ? "" : ", follow_asked = ?3";
+    await ctx.db.prepare(`UPDATE conversations SET follows = ?1${count} WHERE id = ?2`).bind(...(arm ? [follows ? 1 : 0, claimed] : [follows ? 1 : 0, claimed, asked ? 1 : 0])).run();
   }
 }
 
@@ -524,11 +764,14 @@ async function send(
     return false;
   }
   const since = opts.since ?? ctx.now();
+  // A follow ask can still be on its way when a tap or a recheck sends the link: it
+  // then writes nothing over it, neither its state nor a retry of its own.
+  const stillWaiting = isFollowState(state) ? " AND state IN ('opened', 'awaiting_follow', 'follow_reasked') AND gate_passed_at IS NULL" : "";
   const keep = (attempts: number, nextAt: number | null, refusedSince: number | null) =>
     ctx.db
       .prepare(
         `UPDATE conversations SET pending_message = ?, pending_state = ?, pending_reason = ?, pending_kind = ?, pending_attempts = ?, pending_at = ?,
-           pending_since = ? WHERE id = ?`,
+           pending_since = ? WHERE id = ?${stillWaiting}`,
       )
       .bind(JSON.stringify(message), state, reason, kind, attempts, nextAt, refusedSince, conversation.id);
   if (!ctx.budget.take()) {
@@ -544,7 +787,7 @@ async function send(
   } catch (err) {
     const { reason: why, detail } = explainError(err);
     if (!(err instanceof MetaError && err.transient) || opts.firstSent) {
-      const clear = opts.attempt !== undefined ? [ctx.db.prepare(`UPDATE conversations SET ${CLEAR_PENDING} WHERE id = ?`).bind(conversation.id)] : [];
+      const clear = opts.attempt !== undefined ? [ctx.db.prepare(`UPDATE conversations SET ${CLEAR_PENDING} WHERE id = ?${stillWaiting}`).bind(conversation.id)] : [];
       await ctx.db.batch([...clear, logStatement(ctx, { kind: "message", outcome: "failed", reason: why, ...who, detail })]);
       return false;
     }
@@ -564,8 +807,18 @@ async function send(
       ? ctx.db
           .prepare(`UPDATE conversations SET state = ?, first_sent_at = ?, updated_at = ?, ${CLEAR_PENDING} WHERE id = ?`)
           .bind(state, now, now, conversation.id)
-      : ctx.db.prepare(`UPDATE conversations SET state = ?, updated_at = ?, ${CLEAR_PENDING} WHERE id = ?`).bind(state, now, conversation.id),
-    ...(followAsked !== null ? [ctx.db.prepare("UPDATE conversations SET follow_asked = ? WHERE id = ?").bind(followAsked, conversation.id)] : []),
+      : ctx.db.prepare(`UPDATE conversations SET state = ?, updated_at = ?, ${CLEAR_PENDING} WHERE id = ?${stillWaiting}`).bind(state, now, conversation.id),
+    // In the follow gate each ask adds one, and starts the rechecks from now; a
+    // campaign's own check has two asks, told apart by the state.
+    ...(followAsked === null
+      ? []
+      : conversation.gate_arm === "gate"
+        ? [
+            ctx.db
+              .prepare(`UPDATE conversations SET follow_asked = follow_asked + 1, recheck_from = ?1, recheck_at = ?2 WHERE id = ?3${stillWaiting}`)
+              .bind(now, now + RECHECKS[0]!, conversation.id),
+          ]
+        : [ctx.db.prepare(`UPDATE conversations SET follow_asked = ? WHERE id = ?${stillWaiting}`).bind(followAsked, conversation.id)]),
     logStatement(ctx, { kind, outcome: "sent", reason, ...who }),
   ]);
   conversation.state = state;
@@ -594,6 +847,12 @@ async function sendPending(ctx: Ctx, row: PendingRow): Promise<boolean> {
   if (!campaign || !message) {
     await ctx.db.prepare(`UPDATE conversations SET ${CLEAR_PENDING} WHERE id = ?`).bind(row.id).run();
     return false;
+  }
+  // The Cron reads several waiting messages at once: a follow ask is read again before
+  // it goes, in case a tap has sent the link since.
+  if (isFollowState(row.pending_state)) {
+    const still = await ctx.db.prepare("SELECT 1 FROM conversations WHERE id = ? AND pending_message = ? AND gate_passed_at IS NULL").bind(row.id, row.pending_message).first();
+    if (!still) return false;
   }
   // A tap on a campaign switched off since still gets its answer, as a live tap would.
   return send(ctx, row, campaign, message, row.pending_state, row.pending_reason, row.pending_kind, { attempt: row.pending_attempts, since: row.pending_since ?? undefined });

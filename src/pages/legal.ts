@@ -24,6 +24,7 @@ export function privacyPage(ctx: Ctx): Response {
   const address = (s.sender_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
   const emailTool = webhookConfig(ctx) !== null;
   const clicks = trackingBase(ctx) !== null;
+  const gate = !!s.follow_gate_since;
   return page(
     "Privacy policy",
     html`<h1>Privacy policy</h1>
@@ -37,6 +38,7 @@ export function privacyPage(ctx: Ctx): Response {
         <li>When you comment on a post that has an active campaign: your Instagram username, the Instagram-scoped id Meta gives this service, the comment text and its time.</li>
         <li>When you message the account or tap a button in its messages: the same id and what you sent, used only to answer you.</li>
         <li>If you choose to give your email address in a message: the address, the wording of the question you answered, and the time.</li>
+        ${gate ? html`<li>When you tap a button in its messages or message the account: whether you follow the account at that moment and, if you don't, again 2 and 7 days later.</li>` : ""}
         ${clicks ? html`<li>When you open a link from its messages: the time you first opened it. The link names nobody; it is one of a kind for each message.</li>` : ""}
       </ul>
       <h2>How it is used</h2>

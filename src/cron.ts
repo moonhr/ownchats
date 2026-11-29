@@ -5,7 +5,7 @@ import { handleComment, pendingCommentIds, QUERIES_PER_COMMENT } from "./pipelin
 import { listCampaigns, type Campaign } from "./campaigns";
 import { deliverDue, KEEP_DELIVERIES } from "./leadwebhook";
 import { attachNextPosts } from "./nextpost";
-import { retryPendingMessages } from "./pipeline/messages";
+import { measureFollows, recheckGated, retryPendingMessages } from "./pipeline/messages";
 import { pollComments } from "./pipeline/poll";
 import { saveSettings } from "./settings";
 import { DAY } from "./time";
@@ -15,6 +15,10 @@ import { checkToken } from "./token";
 /** Messages after a tap that the Cron sends again in one run, at most. */
 const MESSAGE_RETRIES_PER_RUN = 10;
 
+/** Follow gate checks in one run, at most: those that can send the link, and the later ones that only record. */
+const GATE_RECHECKS_PER_RUN = 3;
+const GATE_MEASURES_PER_RUN = 3;
+
 /** Activity older than this is deleted. Leads are kept until you delete them. */
 const KEEP_ACTIVITY = 90 * DAY;
 /** Comment ids are kept past Meta's 7-day window, so polling never handles one twice. */
@@ -22,9 +26,10 @@ const KEEP_COMMENTS = 30 * DAY;
 
 /**
  * Runs every minute: attach campaigns waiting for the next post, retry the private
- * replies and the messages after a tap that wait, poll for missed comments, read
- * Instagram's numbers that are due (posts and the account's days), send what the lead
- * webhook has waiting, and once a day, upkeep. It starts with the owner's alerts
+ * replies and the messages after a tap that wait, poll for missed comments, check
+ * again those the follow gate asked to follow, read Instagram's numbers that are due
+ * (posts and the account's days), send what the lead webhook has waiting, make the
+ * follow gate's later checks, and once a day, upkeep. It starts with the owner's alerts
  * (alerts.ts), checked every 5 minutes. Sends go first; the reads are held back while
  * Meta's rate limit is near (throttle.ts).
  *
@@ -82,6 +87,13 @@ async function answerComments(ctx: Ctx): Promise<(() => Promise<void>) | null> {
   // hourly post list may have changed them.
   const times = await postTimes(ctx);
   await pollComments(ctx, campaigns, times);
+  // After the comments, so a recheck never takes the room one needs.
+  try {
+    await recheckGated(ctx, GATE_RECHECKS_PER_RUN);
+  } catch (err) {
+    // The rest of the run goes on.
+    console.error("follow gate", err);
+  }
   return () => readAndUpkeep(ctx, campaigns, times);
 }
 
@@ -99,6 +111,8 @@ async function readAndUpkeep(ctx: Ctx, campaigns: Campaign[], postTimesNow: Post
     await checkSubscription(ctx);
     await cleanup(ctx);
   }
+  // Last: it only records, so everything else goes first.
+  await measureFollows(ctx, GATE_MEASURES_PER_RUN);
 }
 
 export async function cleanup(ctx: Ctx): Promise<void> {
