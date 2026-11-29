@@ -74,6 +74,7 @@ import { ALERT_NAME, HEARTBEAT_EVERY, openAlerts, sendTestAlert } from "../alert
 import { checkTestLead, getDelivery, MIN_SECRET_LENGTH, recentDeliveries, sendTestLead, webhookConfig, type DeliveryRow } from "../leadwebhook";
 import { parseKeywords } from "../match";
 import type { Media } from "../meta/client";
+import { ownDeviceUrl } from "../owndevice";
 import { pollEvery, recentMedia } from "../pipeline/poll";
 import { MISSING_PERMISSION, readMediaStats } from "../insights";
 import { missedComments, timeLeft, type MissedComment } from "../missed";
@@ -844,6 +845,8 @@ const SAVED_NOTE = {
   "api-token-off": "Revoked",
   "api-write-token-off": "Revoked",
   clicks: "Saved",
+  "own-device": "New link made",
+  "own-device-off": "Turned off",
   likes: "Saved",
   "time-zone": "Saved",
   contact: "Saved",
@@ -861,6 +864,21 @@ function savedNote(saved: string | null | undefined, ...forms: SavedForm[]): Htm
   if (!form) return html``;
   return html`<span id="saved-note" class="ok small" role="status">${SAVED_NOTE[form]}</span>
     <script>(()=>{history.replaceState(null,"",location.pathname+location.hash);const n=document.getElementById("saved-note");n.closest("form").addEventListener("input",()=>n.remove(),{once:true})})()</script>`;
+}
+
+function ownDevicesCard(ctx: Ctx, note: Html): Html {
+  const token = ctx.settings.own_device_token;
+  return html`<div class="card" id="own-devices">
+    <h3>Your own devices</h3>
+    <p>A link button in a DM you sent is the same link for you and for the person you sent it to. If you tap it to check it, it counts as their first click, and a campaign with an optional email sends them the email ask. Mark your browser and your taps stop counting.</p>
+    ${token
+      ? html`${copyField(ownDeviceUrl(ctx, token))}
+          <p class="hint">Open it in each browser you tap links in. For Instagram on your phone, send it in a DM to a second account of yours, then tap it in the message you sent.
+            A marked browser still reaches the real page, counts nothing and sends no email ask, so test your campaigns from one that isn't marked.
+            Anyone who opens this link stops being counted, so keep it to yourself. A new link, or turning this off, removes the mark everywhere.</p>
+          <form method="post" action="/dashboard/settings/own-device" class="row"><button class="secondary" name="do" value="new">New link</button><button class="danger" name="do" value="off">Turn off</button>${note}</form>`
+      : html`<form method="post" action="/dashboard/settings/own-device" class="row"><button name="do" value="new">Create link</button>${note}</form>`}
+  </div>`;
 }
 
 function timeZoneCard(saved: string | undefined, note: Html): Html {
@@ -1091,6 +1109,7 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
           Links already sent keep working either way.</p>
         <form method="post" action="/dashboard/settings/clicks" class="row"><button class="secondary" name="do" value="${clicksOn ? "off" : "on"}">${clicksOn ? "Stop counting clicks" : "Count clicks"}</button>${savedNote(fresh.saved, "clicks")}</form>
       </div>
+      ${ownDevicesCard(ctx, savedNote(fresh.saved, "own-device", "own-device-off"))}
       ${timeZoneCard(s.time_zone, savedNote(fresh.saved, "time-zone"))}
       <div class="card" id="sender">
         <h3>You, on the privacy page</h3>
@@ -1235,6 +1254,14 @@ export async function settingsAction(ctx: Ctx, request: Request, what: string): 
     if (action === "off") await saveSettings(ctx.db, pw, { click_tracking: "off" });
     else await deleteSettings(ctx.db, ["click_tracking"]);
     return saved("clicks", "clicks");
+  }
+  if (what === "own-device") {
+    if (action === "off") {
+      await deleteSettings(ctx.db, ["own_device_token"]);
+      return saved("own-device-off", "own-devices");
+    }
+    await saveSettings(ctx.db, pw, { own_device_token: randomToken(24) });
+    return saved("own-device", "own-devices");
   }
   if (what === "time-zone") {
     const tz = String(form.get("time_zone") ?? "").trim();

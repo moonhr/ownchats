@@ -1,6 +1,7 @@
 import type { Campaign } from "./campaigns";
 import type { Ctx } from "./context";
 import { randomToken } from "./crypto";
+import { isOwnDevice, ownDeviceCookie } from "./owndevice";
 import type { OutMessage } from "./meta/client";
 import { html, page } from "./pages/html";
 
@@ -97,11 +98,16 @@ export async function personalLink(ctx: Ctx, conversationId: number | null, camp
   return id ? `${base}/go/${id}` : first.url;
 }
 
+/** Logged when a marked browser opens someone's link. */
+export const OWN_TAP_REASON = "link opened from your own device, not counted";
+
 /**
  * /go/<id>: a 302 to the real link. A person's first click on it is recorded;
- * HEAD requests and link previews are sent on without counting. `opened` is the
- * conversation whose link was just opened for the first time, if any, so the
- * caller can send what waits on that after the redirect.
+ * HEAD requests and link previews are sent on without counting, and so is a browser
+ * the owner marked as theirs (see owndevice.ts): the log says so, and the person's
+ * first click is still to come. `opened` is the conversation whose link was just
+ * opened for the first time, if any, so the caller can send what waits on that after
+ * the redirect.
  */
 export async function followLink(ctx: Ctx, request: Request, id: string): Promise<{ response: Response; opened: number | null }> {
   let opened: number | null = null;
@@ -109,7 +115,9 @@ export async function followLink(ctx: Ctx, request: Request, id: string): Promis
     return { response: new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } }), opened };
   }
   // With counting off, links already sent still lead where they did, and count nothing.
-  const counts = request.method === "GET" && ctx.settings.click_tracking !== "off" && !isPreviewFetch(request.headers.get("user-agent"));
+  const person = request.method === "GET" && ctx.settings.click_tracking !== "off" && !isPreviewFetch(request.headers.get("user-agent"));
+  const own = isOwnDevice(ctx, request);
+  const counts = person && !own;
   const now = ctx.now();
   let row: { url: string } | null;
   if (counts) {
@@ -131,12 +139,25 @@ export async function followLink(ctx: Ctx, request: Request, id: string): Promis
     row = clicked;
   } else {
     row = await ctx.db.prepare("SELECT url FROM tracked_links WHERE id = ?").bind(id).first<{ url: string }>();
+    if (row && own && person) {
+      // Shows the owner that the mark works, under the person the link was sent to.
+      await ctx.db
+        .prepare(
+          `INSERT INTO activity (at, kind, outcome, reason, campaign_id, ig_user_id, username)
+           SELECT ?, 'click', 'skipped', ?, c.campaign_id, c.ig_user_id, c.username
+           FROM tracked_links t JOIN conversations c ON c.id = t.conversation_id WHERE t.id = ?`,
+        )
+        .bind(now, OWN_TAP_REASON, id)
+        .run();
+    }
   }
   if (!row) return { response: linkGone(), opened };
   const response = new Response(null, {
     status: 302,
     headers: { location: row.url, "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" },
   });
+  // Each tap from a marked browser keeps it marked.
+  if (own) response.headers.set("set-cookie", ownDeviceCookie(ctx.settings.own_device_token!));
   return { response, opened };
 }
 

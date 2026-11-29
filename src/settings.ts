@@ -3,7 +3,7 @@ import { parseKeywords } from "./match";
 
 /** Settings stored encrypted with a key derived from ADMIN_PASSWORD. */
 /** The alert and heartbeat URLs too: an ntfy topic or a Slack webhook is readable, or writable, by anyone who knows it. */
-const SECRET_KEYS = new Set(["meta_app_secret", "access_token", "export_key", "lead_webhook_secret", "alert_url", "heartbeat_url"]);
+const SECRET_KEYS = new Set(["meta_app_secret", "access_token", "export_key", "own_device_token", "lead_webhook_secret", "alert_url", "heartbeat_url"]);
 
 export type SettingKey =
   | "base_url"
@@ -38,6 +38,7 @@ export type SettingKey =
   | "heartbeat_fail_at"
   | "heartbeat_problem"
   | "click_tracking"
+  | "own_device_token"
   | "like_comments"
   | "like_problem"
   | "default_optional_prompt"

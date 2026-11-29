@@ -73,6 +73,102 @@ async function clicksInApi(token: string) {
   return { total: stats.totals.clicks, byCampaign: campaigns.campaigns.map((c) => [c.id, c.counts?.clicks ?? 0]) };
 }
 
+/** Creates the owner's link in Settings and returns its path. */
+async function ownLink(cookie: string): Promise<string> {
+  await w.fetch("/dashboard/settings/own-device", form(cookie, { do: "new" }));
+  const settings = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
+  return new URL(settings.match(/https:\/\/ownchats\.example\.workers\.dev\/go\/mine\/[A-Za-z0-9_-]+/)![0]).pathname;
+}
+
+/** Opens a path in Instagram's in-app browser and returns the cookie it was given, as it would send it back. */
+async function mark(path: string): Promise<string> {
+  const res = await w.fetch(path, { headers: { "user-agent": INSTAGRAM_IN_APP } });
+  expect(res.status).toBe(200);
+  return res.headers.get("set-cookie")!.split(";")[0]!;
+}
+
+const openAs = (url: string, cookie: string) => w.fetch(new URL(url).pathname, { headers: { "user-agent": INSTAGRAM_IN_APP, cookie }, redirect: "manual" });
+
+const clickLog = async () =>
+  (await env.DB.prepare("SELECT outcome, reason, ig_user_id FROM activity WHERE kind = 'click' ORDER BY id").all()).results;
+
+describe("the owner's own browser", () => {
+  it("is marked by the secret link, for this site's links only", async () => {
+    const path = await ownLink(await w.signIn());
+    const res = await w.fetch(path, { headers: { "user-agent": INSTAGRAM_IN_APP } });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("This browser is marked as yours");
+    expect(res.headers.get("set-cookie")).toMatch(/^ownchats_own_device=[A-Za-z0-9_-]{32}; Path=\/go; HttpOnly; Secure; SameSite=Lax; Max-Age=34560000$/);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("opens a person's link without counting it, so their own first open still counts and brings the email ask", async () => {
+    const id = await w.campaign({ emailMode: "optional" });
+    const [link] = await getLinks(w, id);
+    const mine = await mark(await ownLink(await w.signIn()));
+    const sent = w.meta.sentTo(FAN.id).length;
+
+    const res = await openAs(link!, `other=1; ${mine}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://example.com/library");
+    // Renewed on the way.
+    expect(res.headers.get("set-cookie")).toContain(`${mine}; Path=/go;`);
+    expect(w.meta.sentTo(FAN.id)).toHaveLength(sent);
+    const token = await apiToken();
+    expect(await clicksInApi(token)).toEqual({ total: 0, byCampaign: [[id, 0]] });
+    expect(await clickLog()).toEqual([{ outcome: "skipped", reason: "link opened from your own device, not counted", ig_user_id: FAN.id }]);
+
+    w.clock.advance(HOUR);
+    const theirs = await open(link!);
+    expect(theirs.headers.get("set-cookie")).toBeNull();
+    expect(w.meta.sentTo(FAN.id)).toHaveLength(sent + 1);
+    expect(await clicksInApi(token)).toEqual({ total: 1, byCampaign: [[id, 1]] });
+    expect((await clickLog()).at(-1)).toEqual({ outcome: "received", reason: "first click on link 1", ig_user_id: FAN.id });
+  });
+
+  it("counts again once the mark is removed or the link replaced", async () => {
+    const id = await w.campaign();
+    const [first] = await getLinks(w, id);
+    const [second] = await getLinks(w, id, FAN2);
+    const cookie = await w.signIn();
+    const path = await ownLink(cookie);
+    const mine = await mark(path);
+
+    const removed = await w.fetch(path, { method: "POST", headers: { cookie: mine } });
+    expect(removed.status).toBe(200);
+    expect(removed.headers.get("set-cookie")).toBe("ownchats_own_device=; Path=/go; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+    // A browser that kept the old mark after the link was replaced counts like anyone's.
+    await ownLink(cookie);
+    const res = await openAs(first!, mine);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    await open(second!);
+    expect(await clicksInApi(await apiToken())).toEqual({ total: 2, byCampaign: [[id, 2]] });
+  });
+
+  it("takes no mark from a link that was never made, replaced or turned off", async () => {
+    const cookie = await w.signIn();
+    const never = await w.fetch(`/go/mine/${"x".repeat(32)}`);
+    expect(never.status).toBe(404);
+    expect(never.headers.get("set-cookie")).toBeNull();
+
+    const old = await ownLink(cookie);
+    const fresh = await ownLink(cookie);
+    expect(fresh).not.toBe(old);
+    expect((await w.fetch(old)).status).toBe(404);
+    expect((await w.fetch(fresh)).status).toBe(200);
+
+    await w.fetch("/dashboard/settings/own-device", form(cookie, { do: "off" }));
+    const off = await w.fetch(fresh);
+    expect(off.status).toBe(404);
+    expect(off.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("needs a signed-in owner to make the link", async () => {
+    await w.fetch("/dashboard/settings/own-device", form("", { do: "new" }));
+    expect(await env.DB.prepare("SELECT 1 FROM settings WHERE key = 'own_device_token'").first()).toBeNull();
+  });
+});
+
 describe("link clicks", () => {
   it("send each link as a /go/ link with a random id per person and link, carrying nothing that identifies them", async () => {
     const id = await w.campaign({ links: [{ label: "Library", url: "https://example.com/1" }, { label: "Bonus", url: "https://example.com/2" }] });

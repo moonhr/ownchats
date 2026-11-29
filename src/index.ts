@@ -8,6 +8,7 @@ import { runCron } from "./cron";
 import type { Env } from "./env";
 import { exportLeads } from "./export";
 import { graphClientFromSettings } from "./meta/graph";
+import { ownDeviceRoute } from "./owndevice";
 import {
   activityPage,
   dashboardHome,
@@ -68,7 +69,7 @@ async function adminRoutes(ctx: Ctx, request: Request, url: URL): Promise<Respon
   if (path === "/dashboard/people/delete" && post) return deletePersonForm(ctx, request);
   if (path === "/dashboard/activity") return activityPage(ctx, url);
   if (path === "/dashboard/settings") return settingsPage(ctx, { testId: url.searchParams.get("test"), alertTestId: url.searchParams.get("alert_test"), saved: url.searchParams.get("saved") });
-  const setting = path.match(/^\/dashboard\/settings\/(export|api-token|api-write-token|contact|time-zone|webhook|test-lead|alerts|test-alert|clicks|likes|defaults|shortcuts)$/);
+  const setting = path.match(/^\/dashboard\/settings\/(export|api-token|api-write-token|contact|time-zone|webhook|test-lead|alerts|test-alert|clicks|likes|own-device|defaults|shortcuts)$/);
   if (setting && post) return settingsAction(ctx, request, setting[1]!);
   return null;
 }
@@ -90,6 +91,8 @@ export function createApp(options: AppOptions): ExportedHandler<Env> {
         }
         return new Response("Method not allowed", { status: 405 });
       }
+      const mine = path.match(/^\/go\/mine\/([A-Za-z0-9_-]{16,64})$/);
+      if (mine) return ownDeviceRoute(ctx, request, mine[1]!);
       const go = path.match(/^\/go\/([A-Za-z0-9_-]{8,64})$/);
       if (go) {
         const { response, opened } = await followLink(ctx, request, go[1]!);
