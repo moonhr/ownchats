@@ -66,7 +66,8 @@ export function newCampaignDefaults(settings: Settings, flow: StartFlow): Campai
     active: true,
   };
 }
-import type { Ctx } from "../context";
+import { log, type Ctx } from "../context";
+import { GATE_DEFAULTS, GATE_LIMITS, GATE_PERCENTS, gateConfig, gateResults, type GateArmResults, type GateResults } from "../gate";
 import { trackingBase } from "../clicks";
 import { randomToken, sha256Hex } from "../crypto";
 import { leadsCsv, listLeads } from "../export";
@@ -613,6 +614,9 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
         </div>
         <div class="card">
           <h3>Follow check</h3>
+          ${gateConfig(ctx.settings).percent
+            ? html`<p class="small">The <a href="/dashboard/settings#follow-gate">follow gate</a> in Settings is on. For DMs with the button above it replaces this check.</p>`
+            : ""}
           <label class="inline"><input type="checkbox" name="follow_check" ${checked(v.followCheck)}> Ask people to follow you before they get the link</label>
           <p class="warn small">Not recommended. Meta's <a href="https://transparency.meta.com/policies/community-standards/spam/" rel="noopener noreferrer" target="_blank">spam policy</a> doesn't allow requiring people to follow you to get access to specific content, so this can put your account at risk.</p>
           <p class="hint">After the tap, OwnChats asks Instagram whether the person follows you. If they do, the link (or the email question) comes next. If not, they get the message below with a button to tap once they follow. A tap that still shows no follow gets the second message, and the tap after that gets the link either way. If Instagram doesn't answer, the link goes out. Needs the button above: Instagram only says whether someone follows you after they tap or write.</p>
@@ -720,6 +724,7 @@ export const KIND_LABEL: Record<string, string> = {
   lead_webhook: "Lead webhook",
   api: "API",
   follow: "Follow check",
+  follow_later: "Follow check, later",
   token: "Token",
   alert: "Alert",
   by_hand: "By hand",
@@ -857,6 +862,7 @@ const SAVED_NOTE = {
   "own-device": "New link made",
   "own-device-off": "Turned off",
   likes: "Saved",
+  "follow-gate": "Saved",
   "time-zone": "Saved",
   contact: "Saved",
   defaults: "Saved",
@@ -1031,6 +1037,75 @@ function alertsFromForm(form: FormData): { alert_url: string; heartbeat_url: str
   return out;
 }
 
+const GATE_CHOICES: Array<[number, string]> = [
+  [0, "Off"],
+  [50, "Test: half of the people"],
+  [100, "Everyone"],
+];
+
+/** The two halves side by side, with each share beside its number. */
+function gateTable(r: GateResults): Html {
+  const cell = (n: number, of?: number) => html`<td class="num" style="white-space:nowrap">${n}${of ? ` (${Math.round((100 * n) / of)}%)` : ""}</td>`;
+  const row = (label: string, value: (a: GateArmResults) => number, of?: (a: GateArmResults) => number) =>
+    html`<tr><td>${label}</td>${cell(value(r.gate), of?.(r.gate))}${cell(value(r.open), of?.(r.open))}</tr>`;
+  return html`<div style="overflow-x:auto"><table class="figures"><thead><tr><th></th><th class="num">Asked to follow first</th><th class="num">No ask</th></tr></thead><tbody>
+    ${row("People who tapped", (a) => a.people)}
+    ${row("Already followed", (a) => a.following, (a) => a.people)}
+    ${row("Didn't follow", (a) => a.notFollowing, (a) => a.people)}
+    ${row("Instagram didn't say (got the link)", (a) => a.unknown, (a) => a.people)}
+    ${row("Have the link", (a) => a.links, (a) => a.people)}
+    ${row("Clicked it", (a) => a.clicks, (a) => a.people)}
+    ${row("Gave their email", (a) => a.emails, (a) => a.people)}
+    ${row("Didn't follow, checked 48 hours later", (a) => a.checked48h)}
+    ${row("Following by then", (a) => a.followed48h, (a) => a.checked48h)}
+    ${row("Had the link by then", (a) => a.link48h, (a) => a.checked48h)}
+    ${row("Neither followed nor had the link", (a) => a.neither48h, (a) => a.checked48h)}
+    ${row("Instagram didn't answer then", (a) => a.unanswered48h)}
+    ${row("Checked 7 days later", (a) => a.checked7d)}
+    ${row("Following then", (a) => a.following7d, (a) => a.checked7d)}
+    ${row("Instagram didn't answer at 7 days", (a) => a.unanswered7d)}
+  </tbody></table></div>`;
+}
+
+/** The Settings card for the follow gate: off, on half of the people, or on everyone, with its asks and results. */
+function gateCard(s: Settings, results: GateResults | null, savedMark: Html): Html {
+  const cfg = gateConfig(s);
+  const tz = timeZoneOf(s);
+  return html`<div class="card" id="follow-gate">
+    <h3>Follow gate</h3>
+    <p class="warn small">Not recommended. Meta's <a href="https://transparency.meta.com/policies/community-standards/spam/" rel="noopener noreferrer" target="_blank">spam policy</a> doesn't allow requiring people to follow you to get access to specific content, so this can put your account at risk.</p>
+    <p>${cfg.percent === 100
+      ? "On for everyone: no follow, no link."
+      : cfg.percent === 50
+        ? "Testing on half of the people: they get no link until they follow. The other half get it as usual."
+        : "Off. Campaigns send the link as their own settings say."}${cfg.percent ? ` On since ${fmtTime(cfg.since, tz)}.` : ""}</p>
+    <form method="post" action="/dashboard/settings/follow-gate">
+      <label for="follow_gate_percent">Who is asked to follow before the link</label>
+      <select id="follow_gate_percent" name="follow_gate_percent">${GATE_CHOICES.map(([value, label]) => html`<option value="${value}"${value === cfg.percent ? raw(" selected") : ""}>${label}</option>`)}</select>
+      <p class="hint">Covers every campaign with a button in its first DM, new ones included, and replaces their own follow check while on. It starts with DMs sent after you switch it on.
+        Someone who doesn't follow gets the asks below in turn, the last one again on every later tap. OwnChats checks again 5 minutes and 1 hour after an ask and sends the link if they follow by then.
+        A typed message is answered with an ask twice at most. If Instagram doesn't answer a check, the link goes out. Switching it off sends the link on a waiting person's next tap.</p>
+      <details><summary>The asks</summary>
+        ${cfg.asks.map((a, i) => {
+          const n = i + 1;
+          return html`<label for="gate_text_${n}">Ask ${n}${n === cfg.asks.length ? " (repeats)" : ""}</label><textarea id="gate_text_${n}" name="gate_text_${n}" maxlength="${GATE_LIMITS.text}">${a.text}</textarea>
+            <label for="gate_button_${n}">Its button</label><input id="gate_button_${n}" name="gate_button_${n}" type="text" maxlength="${GATE_LIMITS.button}" value="${a.button}">`;
+        })}
+        <p class="hint">{name} and {username} work here. An emptied field goes back to OwnChats' own wording.</p>
+      </details>
+      <p class="row"><button>Save</button>${savedMark}</p>
+    </form>
+    ${results && results.gate.people + results.open.people > 0
+      ? html`<h3>${cfg.splitSince
+            ? `Test results, ${fmtTime(cfg.splitSince, tz)} to ${cfg.splitUntil ? fmtTime(cfg.splitUntil, tz) : "now"}`
+            : `Results since ${fmtTime(cfg.since, tz)}`}</h3>${gateTable(results)}
+          <p class="muted small">Each person counts once, by their first DM in this time. The later checks are made only for those who didn't follow then, and a check Instagram didn't answer is left out of them.${cfg.splitUntil
+            ? " Checks made after the test ended can include follows the gate asked for since."
+            : ""}</p>`
+      : ""}
+  </div>`;
+}
+
 /** The Settings card that turns on liking the comments OwnChats answers, with the same switch as a campaign's. */
 function likesCard(s: Settings, savedMark: Html): Html {
   const on = s.like_comments === "on";
@@ -1060,6 +1135,9 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
   const campaigns = await listCampaigns(ctx.db);
   const deliveries = await recentDeliveries(ctx);
   const test = fresh.testId ? await getDelivery(ctx, fresh.testId) : null;
+  // The test's two halves, over the time it ran; with no test yet, everyone since it was switched on.
+  const { since: gateSince, splitSince, splitUntil } = gateConfig(s);
+  const gate = splitSince ? await gateResults(ctx, splitSince, splitUntil || undefined) : gateSince ? await gateResults(ctx, gateSince) : null;
   const alertTest = fresh.alertTestId ? await getDelivery(ctx, fresh.alertTestId) : null;
   const clicksOn = s.click_tracking !== "off";
   return page(
@@ -1079,6 +1157,7 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
         </form>
       </div>
       ${likesCard(s, savedNote(fresh.saved, "likes"))}
+      ${gateCard(s, gate, savedNote(fresh.saved, "follow-gate"))}
       <div class="card" id="sheets">
         <h3>Google Sheets</h3>
         ${exportUrl
@@ -1258,6 +1337,35 @@ export async function settingsAction(ctx: Ctx, request: Request, what: string): 
     if (action === "on") await saveSettings(ctx.db, pw, { like_comments: "on" });
     else await deleteSettings(ctx.db, ["like_comments", "like_problem"]);
     return saved("likes", "likes");
+  }
+  if (what === "follow-gate") {
+    const wanted = Number(form.get("follow_gate_percent"));
+    const percent = (GATE_PERCENTS as readonly number[]).includes(wanted) ? wanted : 0;
+    const asks = GATE_DEFAULTS.map((d, i) => {
+      const text = String(form.get(`gate_text_${i + 1}`) ?? "").trim().slice(0, GATE_LIMITS.text);
+      const button = String(form.get(`gate_button_${i + 1}`) ?? "").trim().slice(0, GATE_LIMITS.button);
+      // Only the owner's own words are kept, so a later change of the defaults reaches the rest.
+      return { ...(text && text !== d.text ? { text } : {}), ...(button && button !== d.button ? { button } : {}) };
+    });
+    const before = gateConfig(ctx.settings);
+    // Switched on from off, a new run starts: who it covers counts from now.
+    const since = percent && !before.percent ? { follow_gate_since: String(ctx.now()) } : {};
+    // The test's results cover the time half of the people were asked, and no longer.
+    const starts = percent === 50 && before.percent !== 50;
+    const split = {
+      ...(starts ? { follow_gate_split_since: String(ctx.now()) } : {}),
+      ...(before.percent === 50 && percent !== 50 ? { follow_gate_split_until: String(ctx.now()) } : {}),
+    };
+    if (starts) await deleteSettings(ctx.db, ["follow_gate_split_until"]);
+    if (asks.every((a) => !Object.keys(a).length)) await deleteSettings(ctx.db, ["follow_gate_asks"]);
+    await saveSettings(ctx.db, pw, {
+      follow_gate_percent: String(percent),
+      ...since,
+      ...split,
+      ...(asks.some((a) => Object.keys(a).length) ? { follow_gate_asks: JSON.stringify(asks) } : {}),
+    });
+    if (percent !== before.percent) await log(ctx, { kind: "follow", outcome: "saved", reason: `Follow gate set to ${GATE_CHOICES.find(([v]) => v === percent)![1].toLowerCase()}` });
+    return saved("follow-gate", "follow-gate");
   }
   if (what === "clicks") {
     if (action === "off") await saveSettings(ctx.db, pw, { click_tracking: "off" });

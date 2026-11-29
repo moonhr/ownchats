@@ -13,10 +13,18 @@ export interface Conversation {
   state: ConversationState;
   first_sent_at: number | null;
   last_inbound_at: number | null;
-  /** Times asked to follow: 0, 1 or 2. */
+  /** Times asked to follow: 0, 1 or 2 with a campaign's follow check; any number in the follow gate. */
   follow_asked: number;
   /** 1 or 0 at the last follow check; null while never checked, or when Meta didn't say. */
   follows: number | null;
+  /** The half of the follow gate this DM is in; null when it isn't part of it (see gate.ts). */
+  gate_arm: "gate" | "open" | null;
+  /** Asks sent in answer to typed messages. */
+  gate_typed: number;
+  /** The gate's last ask: its rechecks, and the hour in which a typed reply counts, run from it. */
+  recheck_from: number | null;
+  /** Set when the gate releases the link, while it is on its way or after. */
+  gate_passed_at: number | null;
   created_at: number;
   updated_at: number;
 }
