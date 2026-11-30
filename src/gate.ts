@@ -2,6 +2,7 @@ import { FOLLOW_PAYLOAD_PREFIX, fill, type Campaign, type ConversationState, typ
 import type { Ctx } from "./context";
 import { sha256Hex } from "./crypto";
 import type { OutMessage } from "./meta/client";
+import { ownRows, without } from "./own";
 import type { Settings } from "./settings";
 
 /**
@@ -130,14 +131,15 @@ export interface GateResults {
  * The two halves side by side, for people first checked between `from` and `until`.
  * One row per person, their first such DM: halves follow people, so counting DMs would
  * count someone who comments twice twice, and a follow won on one DM as already there
- * on the next.
+ * on the next. The owner's own accounts are in neither half's numbers.
  */
 export async function gateResults(ctx: Ctx, from: number, until = Number.MAX_SAFE_INTEGER): Promise<GateResults> {
+  const own = await ownRows(ctx);
   const { results } = await ctx.db
     .prepare(
       `WITH firsts AS (
          SELECT id, ROW_NUMBER() OVER (PARTITION BY ig_user_id ORDER BY gate_checked_at, id) AS n
-         FROM conversations WHERE gate_arm IS NOT NULL AND gate_checked_at >= ?1 AND gate_checked_at < ?2)
+         FROM conversations WHERE gate_arm IS NOT NULL AND gate_checked_at >= ?1 AND gate_checked_at < ?2${without("ig_user_id", own.people)})
        SELECT v.gate_arm AS arm, COUNT(*) AS people, SUM(v.follows_first = 1) AS following, SUM(v.follows_first = 0) AS notFollowing,
          SUM(v.follows_first IS NULL) AS unknown,
          SUM(v.state IN ('done', 'optional_email', 'awaiting_open')) AS links,
