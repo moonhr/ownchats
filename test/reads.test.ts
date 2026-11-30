@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../src/context";
 import { peopleCounts } from "../src/refused";
+import { saveSettings } from "../src/settings";
 import { campaignTotals } from "../src/stats";
 import { setupWorld } from "./helpers";
 
@@ -106,6 +107,20 @@ describe("rows read by the campaign totals", () => {
     expect(counts.asked).toBe(Math.ceil(SIZE.conversations / SIZE.campaigns));
     // 55 conversations and 28 taps for this campaign: 89 rows here, 114 before migration 0017.
     expect(total(reads)).toBeLessThanOrEqual(95);
+  });
+
+  it("reads no more with own accounts to leave out, however many conversations they are in", async () => {
+    // 200 of the invented people: far past what a plain chain of conditions could nest.
+    const ids = Array.from({ length: 200 }, (_, i) => `user${i}`);
+    await saveSettings(env.DB, env.ADMIN_PASSWORD, { own_accounts: JSON.stringify([{ name: "owner.second", ids }]) });
+    const { ctx, reads } = measured(await w.ctx());
+    const totals = await campaignTotals(ctx);
+    const counted = [...totals.counts.values()];
+    await peopleCounts(ctx, [...totals.counts.keys()], new Map(), totals.people);
+    expect(counted.reduce((n, c) => n + c.people, 0)).toBe(SIZE.conversations - ids.length);
+    expect(counted.reduce((n, c) => n + c.emails, 0)).toBe(0);
+    expect(reads).toHaveLength(5);
+    expect(total(reads)).toBeLessThanOrEqual(2_700);
   });
 
   it("counts the same people whether the totals are shared or read again", async () => {

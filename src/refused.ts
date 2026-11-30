@@ -5,6 +5,7 @@ import { plainText, TRANSIENT_REASON } from "./meta/client";
 import { claimMissedByHand } from "./missed";
 import { GAVE_UP_REASON, handleComment } from "./pipeline/comments";
 import { sendPendingNow } from "./pipeline/messages";
+import { ownRows, without } from "./own";
 import type { PeopleBase } from "./stats";
 import { MESSAGING_WINDOW, PRIVATE_REPLY_WINDOW } from "./time";
 
@@ -270,6 +271,7 @@ const noRefusals = (): RefusedPeople => ({ people: 0, recovered: 0, answeredByHa
 export async function refusedPeople(ctx: Ctx, campaignIds: number[], refused: Map<number, RefusedSend[]>, since = 0): Promise<Map<number, RefusedPeople>> {
   const out = new Map<number, RefusedPeople>();
   if (!campaignIds.length) return out;
+  const own = await ownRows(ctx);
   const { results } = await ctx.db
     .prepare(
       `SELECT a.campaign_id, a.ig_user_id, v.id AS conversation_id, v.answered_by_hand_at, v.first_sent_at, v.state,
@@ -278,7 +280,7 @@ export async function refusedPeople(ctx: Ctx, campaignIds: number[], refused: Ma
             AND (s.ig_user_id = v.ig_user_id OR s.ig_user_id = a.ig_user_id)) AS sent_at
        FROM activity a LEFT JOIN conversations v ON v.campaign_id = a.campaign_id AND (v.ig_user_id = a.ig_user_id OR v.commenter_id = a.ig_user_id)
        WHERE a.outcome = 'failed' AND a.kind IN ('private_reply', 'message') AND a.ig_user_id IS NOT NULL AND a.at > ?2
-         AND a.campaign_id IN (SELECT value FROM json_each(?1))
+         AND a.campaign_id IN (SELECT value FROM json_each(?1))${without("a.ig_user_id", own.people)}
        GROUP BY a.campaign_id, a.ig_user_id`,
     )
     .bind(JSON.stringify(campaignIds), since)
@@ -324,17 +326,18 @@ export async function refusedPeople(ctx: Ctx, campaignIds: number[], refused: Ma
 /** The people counts of these campaigns only, for a page about one campaign. */
 async function peopleBase(ctx: Ctx, campaignIds: number[]): Promise<Map<number, PeopleBase>> {
   const ids = JSON.stringify(campaignIds);
+  const own = await ownRows(ctx);
   const [conv, taps] = await ctx.db.batch<Record<string, number>>([
     ctx.db
       .prepare(
         `SELECT campaign_id, COUNT(*) AS people, SUM(first_sent_at IS NOT NULL AND answered_by_hand_at IS NULL) AS auto, COUNT(answered_by_hand_at) AS by_hand FROM conversations
-         WHERE campaign_id IN (SELECT value FROM json_each(?)) GROUP BY campaign_id`,
+         WHERE campaign_id IN (SELECT value FROM json_each(?))${without("id", own.conversations)} GROUP BY campaign_id`,
       )
       .bind(ids),
     ctx.db
       .prepare(
         `SELECT campaign_id, COUNT(DISTINCT ig_user_id) AS n FROM activity
-         WHERE kind = 'tap' AND outcome = 'received' AND campaign_id IN (SELECT value FROM json_each(?)) GROUP BY campaign_id`,
+         WHERE kind = 'tap' AND outcome = 'received' AND campaign_id IN (SELECT value FROM json_each(?))${without("ig_user_id", own.people)} GROUP BY campaign_id`,
       )
       .bind(ids),
   ]);
@@ -360,9 +363,12 @@ export async function peopleCounts(
   refused ??= await refusedSends(ctx, campaignIds);
   base ??= await peopleBase(ctx, campaignIds);
   const refusedBy = await refusedPeople(ctx, campaignIds, refused);
+  const own = await ownRows(ctx);
+  // To check still lists the owner's own accounts; the counts don't. A refused message names its conversation, a refused first DM its person.
+  const mine = (r: RefusedSend) => (r.type === "message" ? own.conversations.includes(Number(r.id)) : own.people.includes(r.personId ?? ""));
   for (const id of campaignIds) {
     const c = base.get(id);
-    const list = refused.get(id) ?? [];
+    const list = (refused.get(id) ?? []).filter((r) => !mine(r));
     // A first DM still waiting has no conversation yet; everyone else does.
     const waitingFirstDms = list.filter((r) => r.type === "comment").length;
     out.set(id, {

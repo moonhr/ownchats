@@ -1,5 +1,6 @@
 import type { Ctx } from "./context";
 import { deletionStatements, deliverNow } from "./leadwebhook";
+import { ownRows, without, type OwnRows } from "./own";
 import { DAY } from "./time";
 
 export interface CampaignCounts {
@@ -24,8 +25,8 @@ export interface CampaignCounts {
 }
 
 /** People who clicked a link, per campaign: the first click per person counts, however many links or clicks. */
-const CLICKED = `SELECT campaign_id, COUNT(DISTINCT conversation_id) AS n FROM tracked_links
-  WHERE first_clicked_at IS NOT NULL AND conversation_id IS NOT NULL GROUP BY campaign_id`;
+const clicked = (own: OwnRows) => `SELECT campaign_id, COUNT(DISTINCT conversation_id) AS n FROM tracked_links
+  WHERE first_clicked_at IS NOT NULL AND conversation_id IS NOT NULL${without("conversation_id", own.conversations)} GROUP BY campaign_id`;
 
 /** What peopleCounts needs from the same tables, so the dashboard and the API read them once. */
 export interface PeopleBase {
@@ -48,23 +49,25 @@ export async function campaignCounts(ctx: Ctx): Promise<Map<number, CampaignCoun
 /**
  * The funnel per campaign, and the people counts that come from the same rows. Each query reads one
  * index entry per row it counts (migration 0017), so a page that needs both reads each table once.
+ * The owner's own accounts are left out of the people counts; failures stay, since they are there to be fixed.
  */
 export async function campaignTotals(ctx: Ctx): Promise<CampaignTotals> {
+  const own = await ownRows(ctx);
   const [conv, taps, leads, failed, clicks] = await ctx.db.batch<Record<string, number>>([
     // The states spelled out: D1 counts each lookup into an IN (...) list as a row read, which doubled this query's reads.
     ctx.db.prepare(
       `SELECT campaign_id, COUNT(*) AS people, COUNT(first_sent_at) AS dms, SUM((state = 'done' OR state = 'optional_email' OR state = 'awaiting_open') AND answered_by_hand_at IS NULL) AS links,
          COUNT(answered_by_hand_at) AS by_hand, SUM(first_sent_at IS NOT NULL AND answered_by_hand_at IS NULL) AS auto
-       FROM conversations GROUP BY campaign_id`,
+       FROM conversations WHERE 1${without("id", own.conversations)} GROUP BY campaign_id`,
     ),
-    ctx.db.prepare("SELECT campaign_id, COUNT(*) AS n, COUNT(DISTINCT ig_user_id) AS people FROM activity WHERE kind = 'tap' AND outcome = 'received' GROUP BY campaign_id"),
-    ctx.db.prepare("SELECT campaign_id, COUNT(*) AS n FROM leads GROUP BY campaign_id"),
+    ctx.db.prepare(`SELECT campaign_id, COUNT(*) AS n, COUNT(DISTINCT ig_user_id) AS people FROM activity WHERE kind = 'tap' AND outcome = 'received'${without("ig_user_id", own.people)} GROUP BY campaign_id`),
+    ctx.db.prepare(`SELECT campaign_id, COUNT(*) AS n FROM leads WHERE 1${without("ig_user_id", own.people)} GROUP BY campaign_id`),
     // Grouped by campaign only, in activity_outcome's order: grouping by kind too made SQLite sort, which D1 counts as a second read of every row.
     ctx.db.prepare(
       `SELECT campaign_id, COUNT(*) AS n, SUM(kind = 'private_reply' OR kind = 'message') AS dms, SUM(kind = 'public_reply') AS public_replies, SUM(kind = 'lead_webhook') AS webhooks
        FROM activity WHERE outcome = 'failed' AND kind != 'like' AND campaign_id IS NOT NULL GROUP BY campaign_id`,
     ),
-    ctx.db.prepare(CLICKED),
+    ctx.db.prepare(clicked(own)),
   ]);
   const out = new Map<number, CampaignCounts>();
   const people = new Map<number, PeopleBase>();
@@ -107,6 +110,7 @@ export const CHART_DAYS = 14;
 
 export async function campaignRecent(ctx: Ctx): Promise<Map<number, CampaignRecent>> {
   const now = ctx.now();
+  const own = await ownRows(ctx);
   const [comments, people, days, off] = await ctx.db.batch<{ campaign_id: number; at: number; text?: string; n?: number; d?: number }>([
     // SQLite returns the other columns from the row that holds the MAX.
     ctx.db.prepare("SELECT campaign_id, MAX(commented_at) AS at, text FROM comments WHERE campaign_id IS NOT NULL GROUP BY campaign_id"),
@@ -114,7 +118,7 @@ export async function campaignRecent(ctx: Ctx): Promise<Map<number, CampaignRece
     ctx.db.prepare("SELECT campaign_id, MAX(created_at) AS at FROM conversations WHERE trigger = 'comment' GROUP BY campaign_id"),
     // Days counted back from now, 0 being the last 24 hours, so the chart doesn't depend on a time zone.
     ctx.db
-      .prepare("SELECT campaign_id, CAST((?1 - first_sent_at) / ?2 AS INTEGER) AS d, COUNT(*) AS n, 0 AS at FROM conversations WHERE first_sent_at > ?1 - ?2 * ?3 GROUP BY campaign_id, d")
+      .prepare(`SELECT campaign_id, CAST((?1 - first_sent_at) / ?2 AS INTEGER) AS d, COUNT(*) AS n, 0 AS at FROM conversations WHERE first_sent_at > ?1 - ?2 * ?3${without("id", own.conversations)} GROUP BY campaign_id, d`)
       .bind(now, DAY, CHART_DAYS),
     ctx.db.prepare("SELECT id AS campaign_id, active_changed_at AS at FROM campaigns WHERE active = 0 AND active_changed_at IS NOT NULL"),
   ]);
@@ -203,19 +207,23 @@ const num = (v: unknown) => Number(v ?? 0);
  * A campaign's results. Comment counts come from the comments table, kept 30
  * days. The funnel counts conversations, kept until the person is deleted, so
  * it covers the whole life of the campaign. The log (90 days) gives the last
- * 24 hours, the resends and the failures.
+ * 24 hours, the resends and the failures. The owner's own accounts are left out
+ * of all but the failures.
  */
 export async function campaignResults(ctx: Ctx, campaign: { id: number; mediaId: string | null }): Promise<CampaignResults> {
   const now = ctx.now();
   const day = now - DAY;
   const month = now - COMMENT_DAYS * DAY;
+  const own = await ownRows(ctx);
+  const comments = `${CAMPAIGN_COMMENTS}${without("from_id", own.people)}`;
+  const person = without("ig_user_id", own.people);
   const tally = (since: number) =>
     ctx.db
       .prepare(
         `SELECT COUNT(*) AS total, SUM(status = 'done' AND campaign_id = ?2) AS answered,
            SUM(status = 'done' AND campaign_id IS NOT ?2) AS elsewhere, SUM(status = 'skipped') AS skipped,
            SUM(status = 'failed') AS failed, SUM(status IN ('new', 'queued', 'processing')) AS waiting
-         FROM comments WHERE ${CAMPAIGN_COMMENTS} AND commented_at > ?3`,
+         FROM comments WHERE ${comments} AND commented_at > ?3`,
       )
       .bind(campaign.mediaId, campaign.id, since);
   const [dayRow, monthRow, reasons, funnel, recent, failures] = await ctx.db.batch<Record<string, unknown>>([
@@ -223,7 +231,7 @@ export async function campaignResults(ctx: Ctx, campaign: { id: number; mediaId:
     tally(month),
     ctx.db
       .prepare(
-        `SELECT reason, COUNT(*) AS n FROM comments WHERE ${CAMPAIGN_COMMENTS} AND status = 'skipped' AND commented_at > ?3
+        `SELECT reason, COUNT(*) AS n FROM comments WHERE ${comments} AND status = 'skipped' AND commented_at > ?3
          GROUP BY reason ORDER BY n DESC, reason`,
       )
       .bind(campaign.mediaId, campaign.id, month),
@@ -237,19 +245,19 @@ export async function campaignResults(ctx: Ctx, campaign: { id: number; mediaId:
            COUNT(l.id) AS emails,
            SUM(EXISTS (SELECT 1 FROM tracked_links t WHERE t.conversation_id = v.id AND t.first_clicked_at IS NOT NULL)) AS clicks
          FROM conversations v LEFT JOIN leads l ON l.campaign_id = v.campaign_id AND l.ig_user_id = v.ig_user_id
-         WHERE v.campaign_id = ? GROUP BY v.trigger`,
+         WHERE v.campaign_id = ?${without("v.id", own.conversations)} GROUP BY v.trigger`,
       )
       .bind(campaign.id),
     ctx.db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM conversations WHERE campaign_id = ?1 AND first_sent_at > ?2) AS dms,
-           (SELECT COUNT(*) FROM activity WHERE campaign_id = ?1 AND kind = 'tap' AND outcome = 'received' AND at > ?2) AS taps,
-           (SELECT COUNT(*) FROM leads WHERE campaign_id = ?1 AND consented_at > ?2) AS emails,
-           (SELECT COUNT(*) FROM activity WHERE campaign_id = ?1 AND at > ?2 AND ${LINK_SENT}) AS links,
+           (SELECT COUNT(*) FROM conversations WHERE campaign_id = ?1 AND first_sent_at > ?2${without("id", own.conversations)}) AS dms,
+           (SELECT COUNT(*) FROM activity WHERE campaign_id = ?1 AND kind = 'tap' AND outcome = 'received' AND at > ?2${person}) AS taps,
+           (SELECT COUNT(*) FROM leads WHERE campaign_id = ?1 AND consented_at > ?2${person}) AS emails,
+           (SELECT COUNT(*) FROM activity WHERE campaign_id = ?1 AND at > ?2 AND ${LINK_SENT}${person}) AS links,
            (SELECT COUNT(*) FROM (SELECT MIN(first_clicked_at) AS first FROM tracked_links
-              WHERE campaign_id = ?1 AND conversation_id IS NOT NULL AND first_clicked_at IS NOT NULL GROUP BY conversation_id) WHERE first > ?2) AS clicks,
-           (SELECT COUNT(*) FROM activity WHERE campaign_id = ?1 AND kind = 'link' AND outcome = 'sent' AND reason = 'link sent again on request') AS resent`,
+              WHERE campaign_id = ?1 AND conversation_id IS NOT NULL AND first_clicked_at IS NOT NULL${without("conversation_id", own.conversations)} GROUP BY conversation_id) WHERE first > ?2) AS clicks,
+           (SELECT COUNT(*) FROM activity WHERE campaign_id = ?1 AND kind = 'link' AND outcome = 'sent' AND reason = 'link sent again on request'${person}) AS resent`,
       )
       .bind(campaign.id, day),
     ctx.db

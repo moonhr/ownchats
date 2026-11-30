@@ -75,6 +75,7 @@ import { ALERT_NAME, HEARTBEAT_EVERY, openAlerts, sendTestAlert } from "../alert
 import { checkTestLead, getDelivery, MIN_SECRET_LENGTH, recentDeliveries, sendTestLead, webhookConfig, type DeliveryRow } from "../leadwebhook";
 import { parseKeywords } from "../match";
 import type { Media } from "../meta/client";
+import { OWN_ACCOUNTS_MAX, ownAccounts, saveOwnAccounts, usernameFrom } from "../own";
 import { ownDeviceUrl } from "../owndevice";
 import { pollEvery, recentMedia } from "../pipeline/poll";
 import { MISSING_PERMISSION, readMediaStats } from "../insights";
@@ -861,6 +862,7 @@ const SAVED_NOTE = {
   clicks: "Saved",
   "own-device": "New link made",
   "own-device-off": "Turned off",
+  "own-accounts": "Saved",
   likes: "Saved",
   "follow-gate": "Saved",
   "time-zone": "Saved",
@@ -893,6 +895,25 @@ function ownDevicesCard(ctx: Ctx, note: Html): Html {
             Anyone who opens this link stops being counted, so keep it to yourself. A new link, or turning this off, removes the mark everywhere.</p>
           <form method="post" action="/dashboard/settings/own-device" class="row"><button class="secondary" name="do" value="new">New link</button><button class="danger" name="do" value="off">Turn off</button>${note}</form>`
       : html`<form method="post" action="/dashboard/settings/own-device" class="row"><button name="do" value="new">Create link</button>${note}</form>`}
+  </div>`;
+}
+
+function ownAccountsCard(s: Settings, note: Html, problem: string | undefined, typed: string | undefined): Html {
+  const accounts = ownAccounts(s);
+  return html`<div class="card" id="own-accounts">
+    <h3>Your own accounts</h3>
+    <p>The Instagram accounts you test with. They get DMs, the follow gate and the email ask like anyone else, and OwnChats leaves them out of its counts: the campaign numbers, the follow gate table and the counts the API gives.</p>
+    <form method="post" action="/dashboard/settings/own-accounts">
+      <label for="own_accounts">Usernames, one per line</label>
+      <textarea id="own_accounts" name="own_accounts" rows="3" placeholder="yoursecondaccount">${typed ?? accounts.map((a) => a.name).join("\n")}</textarea>
+      ${problem ? html`<div class="card errors" role="alert"><p>${problem}</p></div>` : ""}
+      ${accounts.length
+        ? html`<ul class="small">${accounts.map((a) => html`<li>@${a.name}: ${a.ids.length ? "left out" : "nothing seen from it yet, left out from its first comment or DM"}</li>`)}</ul>`
+        : ""}
+      <p class="hint">What they did before is left out too, and comes back if you remove them.
+        Activity, comments, leads and failures still show them, and your lead webhook still receives their emails. Instagram's own views and comment counts can't be changed.</p>
+      <p class="row"><button>Save</button>${note}</p>
+    </form>
   </div>`;
 }
 
@@ -1129,7 +1150,7 @@ function likesCard(s: Settings, savedMark: Html): Html {
   </div>`;
 }
 
-export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWriteToken?: string; webhookError?: string; testId?: string | null; alertError?: string; alertTestId?: string | null; saved?: string | null } = {}): Promise<Response> {
+export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWriteToken?: string; webhookError?: string; testId?: string | null; alertError?: string; alertTestId?: string | null; accountsError?: string; accountsTyped?: string; saved?: string | null } = {}): Promise<Response> {
   const s = ctx.settings;
   const exportUrl = s.export_key ? `${s.base_url}/export/leads.csv?key=${s.export_key}` : "";
   const campaigns = await listCampaigns(ctx.db);
@@ -1198,6 +1219,7 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
         <form method="post" action="/dashboard/settings/clicks" class="row"><button class="secondary" name="do" value="${clicksOn ? "off" : "on"}">${clicksOn ? "Stop counting clicks" : "Count clicks"}</button>${savedNote(fresh.saved, "clicks")}</form>
       </div>
       ${ownDevicesCard(ctx, savedNote(fresh.saved, "own-device", "own-device-off"))}
+      ${ownAccountsCard(s, savedNote(fresh.saved, "own-accounts"), fresh.accountsError, fresh.accountsTyped)}
       ${timeZoneCard(s.time_zone, savedNote(fresh.saved, "time-zone"))}
       <div class="card" id="sender">
         <h3>You, on the privacy page</h3>
@@ -1379,6 +1401,28 @@ export async function settingsAction(ctx: Ctx, request: Request, what: string): 
     }
     await saveSettings(ctx.db, pw, { own_device_token: randomToken(24) });
     return saved("own-device", "own-devices");
+  }
+  if (what === "own-accounts") {
+    const typed = String(form.get("own_accounts") ?? "");
+    const words = typed.split(/[\s,]+/).filter(Boolean);
+    const names = [...new Set(words.map(usernameFrom))];
+    const bad = words.filter((w) => !usernameFrom(w));
+    const problem = bad.length
+      ? `Not an Instagram username: ${bad.slice(0, 3).join(", ")}`
+      : names.length > OWN_ACCOUNTS_MAX
+        ? `List ${OWN_ACCOUNTS_MAX} accounts at most.`
+        : null;
+    if (problem) return settingsPage(ctx, { accountsError: problem, accountsTyped: typed });
+    const before = ownAccounts(ctx.settings);
+    const accounts = [];
+    for (const name of names as string[]) {
+      // What OwnChats already holds under this name, plus the ids it had noted: old comments go after 30 days.
+      const ids = [...(before.find((a) => a.name === name)?.ids ?? []), ...(await findPersonByUsername(ctx, name))];
+      accounts.push({ name, ids: [...new Set(ids)] });
+    }
+    if (accounts.length) await saveOwnAccounts(ctx, accounts);
+    else await deleteSettings(ctx.db, ["own_accounts"]);
+    return saved("own-accounts", "own-accounts");
   }
   if (what === "time-zone") {
     const tz = String(form.get("time_zone") ?? "").trim();
