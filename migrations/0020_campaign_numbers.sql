@@ -5,7 +5,14 @@
 
 -- First, a copy where a number was already used again. What is plainly the earlier
 -- campaign's keeps its number with a minus sign, which no campaign ever has, so it
--- reads as a deleted campaign's. Nothing is removed.
+-- reads as a deleted campaign's. Nothing is removed. Before the update, this counts
+-- what would move (comments and emails: at most that many):
+--   WITH s AS (SELECT id, created_at FROM campaigns c WHERE NOT EXISTS (SELECT 1 FROM conversations v WHERE v.campaign_id = c.id AND v.created_at < c.created_at))
+--   SELECT (SELECT COUNT(*) FROM s JOIN activity a ON a.campaign_id = s.id AND a.at < s.created_at) AS log_rows,
+--     (SELECT COUNT(*) FROM s JOIN comments k ON k.campaign_id = s.id AND k.received_at < s.created_at) AS comments,
+--     (SELECT COUNT(*) FROM s JOIN leads l ON l.campaign_id = s.id AND l.consented_at < s.created_at) AS emails,
+--     (SELECT COUNT(*) FROM s JOIN deliveries d ON d.campaign_id = s.id AND d.created_at < s.created_at) AS deliveries,
+--     (SELECT COUNT(*) FROM s JOIN tracked_links t ON t.campaign_id = s.id AND t.created_at < s.created_at AND t.conversation_id IS NULL) AS sent_links
 
 -- Only campaigns whose creation time can be trusted. Deleting a campaign deletes its
 -- conversations, so one older than the campaign itself means the date is not when the
