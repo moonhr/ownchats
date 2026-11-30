@@ -39,6 +39,7 @@ export type SettingKey =
   | "heartbeat_problem"
   | "click_tracking"
   | "own_device_token"
+  | "own_accounts"
   | "like_comments"
   | "like_problem"
   | "follow_gate_percent"

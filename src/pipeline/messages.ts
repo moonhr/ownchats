@@ -28,6 +28,7 @@ import { GATE_TYPED_ASKS, gateApplies, gateArm, gateAsk, gateConfig } from "../g
 import { deliverNow, queueLeadCreated, webhookConfig } from "../leadwebhook";
 import { extractEmail, saysExactly } from "../match";
 import { explainError, MetaError, sendWithFallback, type OutMessage } from "../meta/client";
+import { noteOwnAccounts } from "../own";
 import { messagePlan, nextTry, retryLog } from "../retry";
 import { shortcutKeywords } from "../settings";
 import { backgroundAllowed, paused } from "../throttle";
@@ -239,6 +240,7 @@ async function checkFollow(ctx: Ctx, conversation: Conversation, campaign: Campa
       ? logStatement(ctx, { kind: "follow", outcome: "failed", reason: "Meta did not say whether they follow", ...who })
       : logStatement(ctx, { kind: "follow", outcome: "received", reason: status.follows ? "follows" : "not following", ...who }),
   ]);
+  await noteOwnAccounts(ctx, [{ username: conversation.username, id: conversation.ig_user_id }]);
   return status.follows;
 }
 
@@ -652,6 +654,7 @@ async function dmKeyword(ctx: Ctx, campaign: Campaign, ev: InboundEvent): Promis
       profile = await ctx.meta!.getProfile(ev.senderId).catch(() => ({}));
     }
   }
+  await noteOwnAccounts(ctx, [{ username: profile.username, id: ev.senderId }]);
   const first =
     arm === "gate" && follows === false
       ? gateAsk(gate, campaign, profile, 1)
@@ -717,6 +720,7 @@ async function learnProfile(ctx: Ctx, conversation: Conversation): Promise<void>
     .prepare("UPDATE conversations SET name = ?, username = COALESCE(username, ?) WHERE id = ?")
     .bind(conversation.name, profile.username, conversation.id)
     .run();
+  await noteOwnAccounts(ctx, [{ username: conversation.username, id: conversation.ig_user_id }]);
 }
 
 function advance(

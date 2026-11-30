@@ -2,6 +2,7 @@ import { fill, firstMessage, listCampaigns, matchComment, pickPublicReply, plain
 import { trackLinks } from "../clicks";
 import { logStatement, type ActivityEntry, type Ctx } from "../context";
 import { explainError, explainLikeError, explainReplyError, isLikePermissionError, isTemplateRejection, MetaError, TRANSIENT_REASON, type IgComment } from "../meta/client";
+import { noteOwnAccounts } from "../own";
 import { nextTry, privateReplyPlan, retryLog } from "../retry";
 import { deleteSettings, saveSettings, shortcutKeywords } from "../settings";
 import { HOUR, MINUTE, PRIVATE_REPLIES_PER_HOUR, PRIVATE_REPLY_WINDOW } from "../time";
@@ -59,7 +60,9 @@ function insertStatement(ctx: Ctx, c: IgComment, source: "webhook" | "poll"): D1
 export async function ingestComments(ctx: Ctx, comments: IgComment[], source: "webhook" | "poll"): Promise<IgComment[]> {
   if (!comments.length) return [];
   const results = await ctx.db.batch(comments.map((c) => insertStatement(ctx, c, source)));
-  return comments.filter((_, i) => results[i]?.meta.changes === 1);
+  const fresh = comments.filter((_, i) => results[i]?.meta.changes === 1);
+  await noteOwnAccounts(ctx, fresh.map((c) => ({ username: c.fromUsername, id: c.fromId })));
+  return fresh;
 }
 
 /**

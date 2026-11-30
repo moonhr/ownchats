@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import type { MetaClient } from "./meta/client";
+import type { OwnRows } from "./own";
 import { loadSettings, type Settings } from "./settings";
 import { loadMetaLoad, saveMetaLoad, watchMeta, type MetaLoad } from "./throttle";
 
@@ -23,6 +24,8 @@ export interface Ctx {
   load: MetaLoad;
   /** Private replies sent in the last hour, counted once per invocation. */
   sentLastHour?: number;
+  /** What counts leave out for the owner's own accounts, read once per invocation (own.ts). */
+  own?: Promise<OwnRows>;
 }
 
 export type MetaFactory = (env: Env, settings: Settings) => MetaClient | null;
