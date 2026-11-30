@@ -701,6 +701,10 @@ export async function saveCampaignForm(ctx: Ctx, request: Request, id: number | 
   return redirect(`/dashboard/campaigns/${saved}`);
 }
 
+/**
+ * Deletes a campaign and its conversations. Its log, comments, emails and sent links stay
+ * under its number, which no later campaign gets (migration 0020), so nothing takes them over.
+ */
 export async function deleteCampaign(ctx: Ctx, id: number): Promise<Response> {
   await ctx.db.batch([
     // Links already sent keep working; they just count nowhere now.
@@ -732,12 +736,18 @@ export const KIND_LABEL: Record<string, string> = {
   ignored: "Ignored",
 };
 
+/**
+ * How the log names a campaign that is gone. A minus sign marks one whose number a later
+ * campaign was given, before numbers stopped being reused (migration 0020).
+ */
+const deletedName = (id: number) => `deleted campaign ${Math.abs(id)}`;
+
 export function activityTable(rows: ActivityRow[], names: Map<number, string>, tz: string): Html {
   if (!rows.length) return html`<p class="muted">Nothing yet.</p>`;
   return html`<table><thead><tr><th>When</th><th>What</th><th>Result</th><th>Who</th><th>Why</th></tr></thead><tbody>
     ${rows.map(
       (r) => html`<tr><td class="small">${fmtTime(r.at, tz)}</td>
-        <td>${KIND_LABEL[r.kind] ?? r.kind}${r.campaign_id ? html`<br><span class="muted small">${names.get(r.campaign_id) ?? `campaign ${r.campaign_id}`}</span>` : ""}</td>
+        <td>${KIND_LABEL[r.kind] ?? r.kind}${r.campaign_id ? html`<br><span class="muted small">${names.get(r.campaign_id) ?? deletedName(r.campaign_id)}</span>` : ""}</td>
         <td><span class="pill ${r.outcome}">${r.outcome}</span></td>
         <td>${r.username ? `@${r.username}` : ""}</td>
         <td class="small">${r.reason ?? ""}${r.detail ? html`<br><span class="muted">${r.detail}</span>` : ""}</td></tr>`,
