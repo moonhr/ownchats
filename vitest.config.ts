@@ -17,6 +17,13 @@ export default defineConfig(async () => {
       }),
     ],
     // Only this checkout's tests: copies in other worktrees under .claude/worktrees are not ours to run.
-    test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/apply-migrations.ts"] },
+    test: {
+      include: ["test/**/*.test.ts"],
+      setupFiles: ["./test/apply-migrations.ts"],
+      // Many tests play out hours of Cron runs against D1, which takes several times longer on a shared CI runner
+      // than on a laptop. The limits are there to catch a hang, so they sit far above what any test needs.
+      testTimeout: 60_000,
+      hookTimeout: 60_000,
+    },
   };
 });
