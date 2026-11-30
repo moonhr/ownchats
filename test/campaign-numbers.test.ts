@@ -148,11 +148,18 @@ describe("upgrading a copy that already used a number twice", () => {
     const shape = await columns();
     const data = await rows("SELECT * FROM campaigns ORDER BY id");
 
-    await upgrade();
+    // 0020 alone, which makes the table again: later migrations add columns of their own.
+    await applyD1Migrations(db, env.TEST_MIGRATIONS.filter((m) => m.name < "0021"));
 
     expect(await columns()).toEqual(shape);
     expect(await rows("SELECT * FROM campaigns ORDER BY id")).toEqual(data);
     expect(await rows("SELECT name FROM sqlite_master WHERE name IN ('campaigns_before', 'campaign_starts')")).toEqual([]);
+
+    await upgrade();
+    expect(await rows("SELECT id, trial, trial_of FROM campaigns ORDER BY id")).toEqual([
+      { id: 1, trial: 0, trial_of: "" },
+      { id: 4, trial: 0, trial_of: "" },
+    ]);
     expect(await nextNumber()).toBe(5);
   });
 

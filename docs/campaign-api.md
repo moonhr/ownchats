@@ -65,6 +65,8 @@ Content-Type: application/json
 | `email_mode` | no | `"none"`, `"optional"` or `"first"`, to choose explicitly. |
 | `opening_button` | no | The first DM's button label. Default "Send me the link"; empty string for no button. |
 | `video_id` | no | Your id for the video, for example `SF-15`. |
+| `trial` | no | `true` when the post will be a Trial Reel. Meta's API doesn't say which posts are trials, so OwnChats only knows what you send. |
+| `trial_of` | no | For a trial copy of an earlier video: that video's id, for example `SF-9`. It implies `trial`. |
 | `name` | no | Default: the link title (or the keyword), then the video id. |
 | `active` | no | Default `true`. |
 | `dry_run` | no | `true` checks everything and saves nothing. |
@@ -81,9 +83,9 @@ Refusals, each with `error` in plain words:
 
 Every campaign created this way is in the activity log as "API", "Campaign created through the API".
 
-## Change a campaign's name, link title or keywords
+## Change a campaign's name, link title, keywords, video id or trial mark
 
-`POST /api/campaigns/<id>` changes an existing campaign's name, its link title (the dashboard's "What the first link leads to") and its keywords, for example when a video's hook changes after its campaign was armed, or to add the spellings people type for its keyword. It needs the write token, and changes nothing else on the campaign.
+`POST /api/campaigns/<id>` changes an existing campaign's name, its link title (the dashboard's "What the first link leads to"), its keywords, its video id and its Trial Reel mark, for example when a video's hook changes after its campaign was armed, to add the spellings people type for its keyword, or to say that its post turned out to be a trial. It needs the write token, and changes nothing else on the campaign.
 
 ```http
 POST /api/campaigns/23
@@ -112,6 +114,9 @@ Content-Type: application/json
 | `link_title` | one of these | What the link leads to. Under 200 characters; an empty string removes the title. |
 | `keywords` | one of these | The whole keyword list, replacing the one it has, as a list of strings. |
 | `add_keywords` | one of these | Spellings to add to the list it has, as a list of strings. Ones it has already are skipped. |
+| `video_id` | one of these | Your id for the video; an empty string removes it. Give an earlier campaign its id so that video's trials link to it. |
+| `trial` | one of these | `true` or `false`: whether the post is a Trial Reel. `false` also clears `trial_of`. |
+| `trial_of` | one of these | The video id a trial copies; it marks the campaign a trial. An empty string removes it and keeps the mark. |
 
 A field left out keeps its value. Send `keywords` or `add_keywords`, not both. Names and titles are trimmed. Keywords are cleaned as the dashboard's keyword field cleans them: trimmed, runs of spaces made one, empty ones dropped, and a repeat dropped whatever its case (`setup` repeats `SETUP`), so the first spelling sent stays. Each keyword matches comments the way the dashboard's do: case doesn't matter, and a space or dash matches any run of spaces and dashes, so `SET UP` already answers "set-up"; extra spellings are still worth adding where people type them. Any other field is refused, so a caller can't believe it changed something it didn't.
 
@@ -119,6 +124,7 @@ The answer is `200` with the campaign as `GET /api/campaigns` shows it (`counts`
 
 - `404`: no campaign with that id.
 - `422`: no field sent, a field that isn't a string (or a list of strings for keywords), an empty name, a title too long or one that would make the message with the link too long, an empty keyword list, a keyword holding a comma or a line break (send each spelling as its own item), both `keywords` and `add_keywords`, keywords on a campaign that answers any comment, or a field other than these (`errors` lists each one).
+- `409`: a `video_id` another campaign is already waiting for the next post with, on a campaign that waits too (`campaign_id` names it).
 - `409`: a keyword this call adds is already answered by another active keyword campaign on the same post (the same one post, both waiting for the next post, or both on all posts), either way round: `SET UP` clashes with `SET-UP` and with `SET UP NOW`. `error` names the campaign. The dashboard saves such overlaps and lets the older campaign win; the API refuses them, so an agent can't take another campaign's comments. Your shortcut keywords from Settings are shared by every campaign and never clash, and keywords the campaign already has are never checked.
 - `401`: no write token, or the read token.
 

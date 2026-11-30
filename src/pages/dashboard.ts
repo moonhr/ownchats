@@ -37,6 +37,8 @@ export function newCampaignDefaults(settings: Settings, flow: StartFlow): Campai
   return {
     name: "",
     videoId: "",
+    trial: false,
+    trialOf: "",
     keywords: [],
     anyComment: false,
     mediaId: null,
@@ -92,6 +94,29 @@ import { DAY, HOUR, isTimeZone, MINUTE, timeZoneOf } from "../time";
 export function postWords(c: Campaign): string {
   if (c.mediaId) return c.mediaLabel || `post ${c.mediaId}`;
   return c.nextPostAfter !== null ? "your next post (waiting for it)" : "all posts";
+}
+
+/** A campaign's name without the "(SF-14)" the API's default name ends with, where the id is shown right beside it. */
+export function titleBeside(c: Pick<Campaign, "name" | "videoId">): string {
+  const suffix = ` (${c.videoId})`;
+  return c.videoId && c.name.endsWith(suffix) && c.name.length > suffix.length ? c.name.slice(0, -suffix.length) : c.name;
+}
+
+/**
+ * What stands beside a campaign's name: its video id; for a Trial Reel a "Trial" mark, with the video it copies;
+ * and for a video that has trial copies, those. A video id links to its campaign when exactly one has it.
+ */
+export function videoMarks(c: Campaign, all: Campaign[]): Html {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const link = (to: Campaign, words: string) => html`<a href="/dashboard/campaigns/${to.id}" title="${to.name}">${words}</a>`;
+  const originals = c.trialOf ? all.filter((o) => o.id !== c.id && !o.trial && same(o.videoId, c.trialOf)) : [];
+  const original = originals.length === 1 ? originals[0]! : null;
+  const copies = !c.trial && c.videoId ? all.filter((t) => t.trial && same(t.trialOf, c.videoId)).sort((a, b) => a.id - b.id) : [];
+  return html`${c.videoId ? html` <span class="muted small">${c.videoId}</span>` : ""}${c.trial
+    ? html` <span class="pill trial">${c.trialOf ? html`Trial of ${original ? link(original, c.trialOf) : c.trialOf}` : "Trial"}</span>`
+    : ""}${copies.length
+    ? html` <span class="pill trial">Trialled as ${copies.map((t, i) => html`${i ? ", " : ""}${link(t, t.videoId || t.name)}`)}</span>`
+    : ""}`;
 }
 
 /**
@@ -425,7 +450,7 @@ function recentLine(c: Campaign, postedAt: number | null, recent: CampaignRecent
   const last = recent?.lastComment;
   const text = last?.text ? (last.text.length > 60 ? `${last.text.slice(0, 57).trimEnd()}...` : last.text) : "";
   const parts = [
-    postedAt ? html`<span>Reel posted <b>${ago(postedAt, now)}</b></span>` : null,
+    postedAt ? html`<span>${c.trial ? "Trial" : "Reel"} posted <b>${ago(postedAt, now)}</b></span>` : null,
     last
       ? html`<span>Last matching comment <b>${ago(last.at, now)}</b>${text ? html` <span class="muted">"${text}"</span>` : ""}</span>`
       : html`<span>No matching comment ${now - c.createdAt > KEPT_COMMENTS ? "in 30 days" : "yet"}</span>`,
@@ -495,7 +520,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
     return html`<div class="card row campaign${c.active ? "" : " off"}" id="c-${c.id}">
       <a class="cover" href="/dashboard/campaigns/${c.id}" aria-hidden="true" tabindex="-1">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</a>
       <div class="body">
-      <div class="row"><h3 style="flex:1 1 auto"><a href="/dashboard/campaigns/${c.id}">${c.name}</a>${c.videoId ? html` <span class="muted small">${c.videoId}</span>` : ""}</h3>${c.active ? "" : html`<span class="pill off" title="${recent.get(c.id)?.offSince ? `Turned off ${dayWords(recent.get(c.id)!.offSince!, now, tz)}, at ${fmtTime(recent.get(c.id)!.offSince, tz)}` : "Off"}">Off</span>`}${quiet !== null ? html`<span class="pill quiet">No comment in ${quiet >= 30 && !recent.get(c.id)?.lastComment ? "30+ days" : plural(quiet, "day")}</span>` : ""}<span class="muted small" title="Started ${fmtTime(c.createdAt, tz)}">Started ${dayWords(c.createdAt, now, tz)}</span>
+      <div class="row"><h3 style="flex:1 1 auto"><a href="/dashboard/campaigns/${c.id}">${titleBeside(c)}</a>${videoMarks(c, all)}</h3>${c.active ? "" : html`<span class="pill off" title="${recent.get(c.id)?.offSince ? `Turned off ${dayWords(recent.get(c.id)!.offSince!, now, tz)}, at ${fmtTime(recent.get(c.id)!.offSince, tz)}` : "Off"}">Off</span>`}${quiet !== null ? html`<span class="pill quiet">No comment in ${quiet >= 30 && !recent.get(c.id)?.lastComment ? "30+ days" : plural(quiet, "day")}</span>` : ""}<span class="muted small" title="Started ${fmtTime(c.createdAt, tz)}">Started ${dayWords(c.createdAt, now, tz)}</span>
         ${campaignSwitch(c, c.active ? campaignCalls(c, postedAt(c), now) : null, show)}</div>
       ${justSwitched ? switchedNote(c) : ""}
       ${recentLine(c, postedAt(c), recent.get(c.id), now, tz)}
@@ -593,6 +618,9 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
           <label for="name">Name</label><input id="name" name="name" type="text" value="${v.name}" placeholder="Agents library" required>
           <label for="video_id">Video id (optional)</label><input id="video_id" name="video_id" type="text" value="${v.videoId}" maxlength="40" placeholder="SF-14">
           <p class="hint">The id of the video this campaign is for, in your own numbering. Served as <code>video_id</code> in <code>GET /api/campaigns</code>, so your other tools can link the video to its campaign without reading the name.</p>
+          <label class="inline"><input type="checkbox" name="trial" ${checked(v.trial)}> Trial Reel: the post is a trial, shown to people who don't follow you first</label>
+          <label for="trial_of">Trial of (optional)</label><input id="trial_of" name="trial_of" type="text" value="${v.trialOf}" maxlength="40" placeholder="SF-9">
+          <p class="hint">For a trial copy of an earlier video: that video's id. Instagram doesn't tell OwnChats which posts are trials, so it shows only what you say here or through the API.</p>
           <label for="keywords">Keyword</label><input id="keywords" name="keywords" type="text" value="${v.keywords.join(", ")}" placeholder="AGENTS, AGENT">
           <p class="hint">Separate extra spellings with commas. Matching ignores case and needs the whole word: AGENTS matches "agents!" but not "agentsmith". A space also matches a hyphen, so SET UP matches "set-up" but not "setup".${shortcuts.length
             ? html` On one post, or the next post, it also answers your <a href="/dashboard/settings#shortcuts">shortcut keywords</a> (${shortcuts.join(", ")}); no need to add them here.`

@@ -75,7 +75,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}table.figures{m
 .campaign.off{background:transparent;border-style:dashed}.pill.off{color:var(--warn);border-color:var(--warn);font-weight:600}.campaign.off>.cover,.campaign.off .body>:not(.row):not([role=status]),.campaign.off h3{opacity:.55}
 .recent{margin:4px 0 6px;display:flex;flex-wrap:wrap;gap:4px 16px}
 .funnel{margin:6px 0 0;display:flex;flex-wrap:wrap;gap:2px 14px}.funnel b{font-size:16px}
-.pill.quiet{color:var(--muted);border-color:var(--muted);border-style:dashed}
+.pill.quiet{color:var(--muted);border-color:var(--muted);border-style:dashed}.pill.trial{font-weight:600;vertical-align:middle}h1 .pill.trial,h3 .pill.trial{font-size:13px}
 .dm-chart{vertical-align:middle;margin-left:4px;fill:var(--accent);stroke:var(--line)}.dm-chart rect{stroke:none}
 .status-note{margin:-8px 0 12px}.status-note.muted a{color:inherit}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--muted)}.dot.warn{background:var(--warn)}
 .list-head{align-items:center;margin:4px 0}.chips{display:flex;flex-wrap:wrap;gap:6px}

@@ -285,6 +285,8 @@ export async function testCampaign(ctx: Ctx, request: Request): Promise<Response
     {
       name: TEST_CAMPAIGN,
       videoId: "",
+      trial: false,
+      trialOf: "",
       keywords: [TEST_KEYWORD],
       anyComment: false,
       mediaId: null,

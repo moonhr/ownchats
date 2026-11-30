@@ -44,6 +44,8 @@ function campaignJson(c: Campaign, leadWebhookOn: boolean) {
     id: c.id,
     name: c.name,
     video_id: c.videoId || null,
+    trial: c.trial,
+    trial_of: c.trialOf || null,
     keywords: c.keywords,
     any_comment: c.anyComment,
     media_id: c.mediaId,
@@ -176,7 +178,8 @@ async function checkPosts(ctx: Ctx): Promise<Response> {
   });
 }
 
-const EDITABLE = ["name", "link_title", "keywords", "add_keywords"];
+const EDITABLE = ["name", "link_title", "keywords", "add_keywords", "video_id", "trial", "trial_of"];
+const EDITABLE_WORDS = "`name`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`";
 
 /** Whether two campaigns listen on the same post: the same one post, both waiting for the next post, or both on every post. */
 function samePost(a: Campaign, b: Campaign): boolean {
@@ -217,9 +220,9 @@ function keywordList(value: unknown, field: string, errors: string[]): string[] 
 }
 
 /**
- * POST /api/campaigns/<id>: a new name, link title or keywords for an existing campaign,
- * so the tool that names a video after its hook can follow a later change of hook, and an
- * agent can add the spellings a campaign should also answer. Nothing else on the campaign
+ * POST /api/campaigns/<id>: a new name, link title, keywords, video id or Trial Reel marks for an existing campaign,
+ * so the tool that names a video after its hook can follow a later change of hook, an
+ * agent can add the spellings a campaign should also answer, and a post found to be a trial can say so. Nothing else on the campaign
  * changes; the rest stays a dashboard edit.
  */
 async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>): Promise<Response> {
@@ -227,10 +230,15 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
   if (!c) return json({ error: "No campaign with that id." }, 404);
   const errors: string[] = [];
   const other = Object.keys(body).filter((k) => !EDITABLE.includes(k));
-  if (other.length) errors.push(`Only \`name\`, \`link_title\`, \`keywords\` and \`add_keywords\` can be changed here; edit the rest in the dashboard (${other.map((k) => `\`${k}\``).join(", ")}).`);
-  if (EDITABLE.every((k) => body[k] === undefined)) errors.push("Send `name`, `link_title`, `keywords` or `add_keywords`.");
+  if (other.length) errors.push(`Only ${EDITABLE_WORDS} can be changed here; edit the rest in the dashboard (${other.map((k) => `\`${k}\``).join(", ")}).`);
+  if (EDITABLE.every((k) => body[k] === undefined)) errors.push("Send `name`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` or `trial_of`.");
   if (body.name !== undefined && typeof body.name !== "string") errors.push("`name` must be a string.");
   if (body.link_title !== undefined && typeof body.link_title !== "string") errors.push("`link_title` must be a string (empty for no title).");
+  if (body.video_id !== undefined && typeof body.video_id !== "string") errors.push("`video_id` must be a string (empty for none).");
+  if (body.trial !== undefined && typeof body.trial !== "boolean") errors.push("`trial` must be true or false.");
+  if (body.trial_of !== undefined && typeof body.trial_of !== "string") errors.push("`trial_of` must be a string (empty for none).");
+  const trialOf = typeof body.trial_of === "string" ? body.trial_of.trim() : null;
+  if (body.trial === false && trialOf) errors.push("`trial_of` names the video a trial copies, so it can't go with `trial` false.");
   if (body.keywords !== undefined && body.add_keywords !== undefined) errors.push("Send `keywords` (the whole list) or `add_keywords` (spellings to add), not both.");
   const set = keywordList(body.keywords, "keywords", errors);
   const add = keywordList(body.add_keywords, "add_keywords", errors);
@@ -243,6 +251,10 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
     name: typeof body.name === "string" ? body.name.trim() : c.name,
     linkTitle: typeof body.link_title === "string" ? body.link_title.trim() : c.linkTitle,
     keywords,
+    videoId: typeof body.video_id === "string" ? body.video_id.trim() : c.videoId,
+    // Naming the original marks the campaign a trial; taking the mark off clears the original with it.
+    trial: trialOf ? true : typeof body.trial === "boolean" ? body.trial : c.trial,
+    trialOf: body.trial === false ? "" : trialOf ?? c.trialOf,
   };
   // The same checks as the form and the create, but only the ones this change causes: a
   // campaign the dashboard saved with a problem of its own can still be changed.
@@ -254,11 +266,19 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
   if (caused.length) return json({ error: caused.join(" "), errors: caused }, 422);
   const clashes = added.length ? keywordClashes(c, added, await listCampaigns(ctx.db, true), shortcutKeywords(ctx.settings)) : [];
   if (clashes.length) return json({ error: clashes.join(" "), errors: clashes }, 409);
+  // As the create does: no second campaign waiting for the next post under one video id.
+  if (next.nextPostAfter !== null && next.videoId.toLowerCase() !== c.videoId.toLowerCase()) {
+    const same = waitingWithVideoId(await listCampaigns(ctx.db), next.videoId);
+    if (same) return json({ error: `Campaign ${same.id} (${same.name}) already waits for the next post with video id ${next.videoId}.`, campaign_id: same.id }, 409);
+  }
   await updateCampaignFromApi(ctx.db, id, next, ctx.now());
   const changes = [
     next.name !== c.name && `name "${c.name}" to "${next.name}"`,
     next.linkTitle !== c.linkTitle && `link title "${c.linkTitle}" to "${next.linkTitle}"`,
     JSON.stringify(next.keywords) !== JSON.stringify(c.keywords) && `keywords "${c.keywords.join(", ")}" to "${next.keywords.join(", ")}"`,
+    next.videoId !== c.videoId && `video id "${c.videoId}" to "${next.videoId}"`,
+    next.trial !== c.trial && (next.trial ? "marked as a Trial Reel" : "no longer marked as a Trial Reel"),
+    next.trialOf !== c.trialOf && `trial of "${c.trialOf}" to "${next.trialOf}"`,
   ].filter(Boolean);
   await log(ctx, { kind: "api", outcome: "saved", reason: changes.length ? `Campaign changed through the API: ${changes.join(", ")}` : "Campaign change through the API changed nothing", campaignId: id });
   return json({ campaign: campaignJson((await getCampaign(ctx.db, id))!, !!webhookConfig(ctx)) });
@@ -341,7 +361,7 @@ export async function handleApi(ctx: Ctx, request: Request, url: URL): Promise<R
         "GET /api/stats": "totals and connection health",
         "GET /api/health": "for a watcher outside OwnChats: ok, the owner alerts open now (key, name, title, message saying what to do, since) and checked_at, when the Cron last checked for them; with no alert URL set it checks on each call instead",
         "POST /api/campaigns": "write token: create a campaign that waits for the next post, from its caption (dry_run: true saves nothing)",
-        "POST /api/campaigns/<id>": "write token: change an existing campaign's name, link_title (what the first link leads to) or keywords, and nothing else; send name and link_title as strings, keywords as the whole list, or add_keywords to add spellings to it",
+        "POST /api/campaigns/<id>": "write token: change an existing campaign's name, link_title (what the first link leads to), keywords, video_id or Trial Reel marks, and nothing else; send name and link_title as strings, keywords as the whole list, or add_keywords to add spellings to it, trial as true or false, and trial_of as the video id a trial copies (empty for none)",
         "POST /api/campaigns/check": "either token: whether a caption would attach a campaign with these keywords (or campaign_id), and what else it would touch",
         "POST /api/posts/check": "write token: look for a new post now, past the 10-minute cache, at most one read a minute: attaches campaigns waiting for the next post (their earlier comments are answered by the next Cron run) and lists the last 2 days' posts in GET /api/posts (read token) at once; says whether it read (read, reason: too_soon, rate_limited, not_connected or meta_error), what it attached and what still waits, and next_read_at",
         "POST /api/test-lead": "write token: send a lead marked as a test to the lead webhook, as Settings does (email, optional name and campaign_id), and see what the receiver answered",
