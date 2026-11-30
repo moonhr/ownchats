@@ -62,6 +62,7 @@ export type SettingKey =
   | "export_key"
   | "media_cache"
   | "media_cache_at"
+  | "post_check_at"
   | "poll_at"
   | "meta_usage"
   | "meta_paused_until"

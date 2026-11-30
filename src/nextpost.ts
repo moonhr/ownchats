@@ -2,11 +2,11 @@ import { listCampaigns, matchComment, postLabel, type Campaign } from "./campaig
 import type { Ctx } from "./context";
 import { listedStatement } from "./insights";
 import { captionAsksFor } from "./match";
-import { problemDetail, type Media } from "./meta/client";
+import { MetaError, problemDetail, type Media } from "./meta/client";
 import { MEDIA_CACHE_TTL, recentMedia } from "./pipeline/poll";
 import { saveSettings, shortcutKeywords } from "./settings";
 import { backgroundAllowed } from "./throttle";
-import { MINUTE, PRIVATE_REPLY_WINDOW } from "./time";
+import { DAY, MINUTE, PRIVATE_REPLY_WINDOW } from "./time";
 
 /**
  * The post a waiting campaign belongs to: the first one published after it started
@@ -84,7 +84,7 @@ export async function attachUntakenPost(ctx: Ctx, mediaId: string, campaignId: n
   const untaken = untakenPosts(ctx, await listCampaigns(ctx.db)).find((u) => u.post.id === mediaId);
   const campaign = untaken?.waiting.find((c) => c.id === campaignId);
   if (!untaken || !campaign) return false;
-  return attach(ctx, campaign, untaken.post);
+  return (await attach(ctx, campaign, untaken.post)) !== null;
 }
 
 /**
@@ -110,14 +110,116 @@ export async function attachNextPosts(ctx: Ctx, campaigns?: Campaign[]): Promise
     return false;
   }
   if (ctx.settings.next_post_problem) await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { next_post_problem: "" });
+  return (await attachFrom(ctx, waiting, media)).length > 0;
+}
 
+/** A waiting campaign attached to its post, and how many comments already on the post went back to be answered. */
+export interface Attached {
+  campaign: Campaign;
+  post: Media;
+  queued: number;
+}
+
+/** Attaches each waiting campaign whose post is in `media` (postFor), by the Cron's rules. */
+async function attachFrom(ctx: Ctx, waiting: Campaign[], media: Media[]): Promise<Attached[]> {
   const oldestFirst = [...media].filter((m) => m.timestamp).sort((a, b) => a.timestamp - b.timestamp);
-  let attached = false;
+  const out: Attached[] = [];
   for (const campaign of waiting) {
     const post = postFor(campaign, oldestFirst);
-    if (post && (await attach(ctx, campaign, post))) attached = true;
+    const queued = post ? await attach(ctx, campaign, post) : null;
+    if (post && queued !== null) out.push({ campaign, post, queued });
   }
-  return attached;
+  return out;
+}
+
+/** The shortest time between two reads of the post list forced by POST /api/posts/check, the Cron's own forced reads included. */
+export const CHECK_EVERY = MINUTE;
+/** Posts younger than this, from the list read, are stored at once in media_stats, so GET /api/posts has them. Older ones come with the hourly listing. */
+const LIST_NOW = 2 * DAY;
+
+export type CheckRefusal = "too_soon" | "rate_limited" | "not_connected" | "meta_error";
+
+export interface CheckResult {
+  /** True when this call read the post list from Instagram. */
+  read: boolean;
+  reason: CheckRefusal | null;
+  /** Meta's own words when it refused the read. */
+  problem: string | null;
+  /** When the post list that was used was read, or 0 when there is none. */
+  listReadAt: number;
+  /** The earliest time a call can read again. */
+  nextReadAt: number;
+  attached: Attached[];
+  stillWaiting: Campaign[];
+}
+
+/**
+ * POST /api/posts/check: what the Cron does for a campaign waiting for the next post, now,
+ * reading the post list past its cache. A tool calls it right after the owner says a post went
+ * up, so the post is attached and listed in a minute or less instead of up to ten.
+ *
+ * At most one read every CHECK_EVERY, counted from the last read, the Cron's included, and
+ * claimed in D1 so two calls at once can't both read. A call that doesn't read (too soon,
+ * Meta's limit near or a pause, Instagram not connected) still attaches from the list read last,
+ * which costs no Meta call. Comments the attach sends back are answered by the next Cron run,
+ * as when the Cron attaches; nothing is sent from the request.
+ */
+export async function checkNewPostsNow(ctx: Ctx): Promise<CheckResult> {
+  const now = ctx.now();
+  const listAt = () => Number(ctx.settings.media_cache_at ?? 0);
+  const cached = (): Media[] => (ctx.settings.media_cache ? (JSON.parse(ctx.settings.media_cache) as Media[]) : []);
+  const waiting = (await listCampaigns(ctx.db)).filter((c) => c.nextPostAfter !== null);
+  if (!ctx.meta) return { read: false, reason: "not_connected", problem: null, listReadAt: listAt(), nextReadAt: listAt() + CHECK_EVERY, attached: [], stillWaiting: waiting };
+  let reason: CheckRefusal | null = null;
+  let problem: string | null = null;
+  let media: Media[] | null = null;
+  // Attaching a waiting campaign is as urgent as the Cron's own look; with none waiting, the
+  // read only lists the post sooner, which can wait like the hourly listing.
+  if (now - listAt() < CHECK_EVERY) reason = "too_soon";
+  else if (!backgroundAllowed(ctx.load, now, waiting.length ? "high" : "low")) reason = "rate_limited";
+  else if (!(await claimCheck(ctx, now))) reason = "too_soon";
+  else {
+    const before = listAt();
+    try {
+      media = await recentMedia(ctx, true);
+      if (listAt() === before) media = null;
+      if (ctx.settings.next_post_problem) await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { next_post_problem: "" });
+    } catch (err) {
+      reason = err instanceof MetaError && err.rateLimited ? "rate_limited" : "meta_error";
+      problem = problemDetail(err);
+      await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { next_post_problem: `${now}|${problem}` });
+    }
+  }
+  const read = media !== null;
+  const list = media ?? cached();
+  const attached = waiting.length ? await attachFrom(ctx, waiting, list) : [];
+  const recent = list.filter((m) => m.timestamp && now - m.timestamp < LIST_NOW).sort((a, b) => b.timestamp - a.timestamp);
+  // Only a fresh read is stored: the list read earlier was stored then, or is in the hourly listing.
+  if (read && recent.length) await ctx.db.batch(recent.map((m) => listedStatement(ctx, m, now)));
+  const taken = new Set(attached.map((a) => a.campaign.id));
+  return {
+    read,
+    reason,
+    problem,
+    listReadAt: listAt(),
+    nextReadAt: Math.max(listAt(), Number(ctx.settings.post_check_at ?? 0)) + CHECK_EVERY,
+    attached,
+    stillWaiting: waiting.filter((c) => !taken.has(c.id)),
+  };
+}
+
+/** Takes this minute's read for one call: false when another call took it within CHECK_EVERY. */
+async function claimCheck(ctx: Ctx, now: number): Promise<boolean> {
+  const row = await ctx.db
+    .prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('post_check_at', ?1, ?1)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+       WHERE CAST(settings.value AS INTEGER) <= ?2 RETURNING value`,
+    )
+    .bind(String(now), now - CHECK_EVERY)
+    .first();
+  if (row) ctx.settings.post_check_at = String(now);
+  return !!row;
 }
 
 /**
@@ -139,18 +241,22 @@ async function newPostSeen(ctx: Ctx): Promise<boolean> {
   return !!row;
 }
 
-async function attach(ctx: Ctx, campaign: Campaign, post: Media): Promise<boolean> {
+/** Attaches a waiting campaign to its post; the number of earlier comments sent back to be answered, or null when it no longer waited. */
+async function attach(ctx: Ctx, campaign: Campaign, post: Media): Promise<number | null> {
   const now = ctx.now();
   // Only if it still waits since the same time: an edit in between wins.
   const done = await ctx.db
     .prepare("UPDATE campaigns SET media_id = ?, media_label = ?, next_post_after = NULL, updated_at = ? WHERE id = ? AND next_post_after = ?")
     .bind(post.id, postLabel(post), now, campaign.id, campaign.nextPostAfter)
     .run();
-  if (done.meta.changes !== 1) return false;
+  if (done.meta.changes !== 1) return null;
   const attached: Campaign = { ...campaign, mediaId: post.id, mediaLabel: postLabel(post), nextPostAfter: null };
 
   // Comments that reached the post first were skipped as matching no campaign. Those
-  // this campaign answers go back as new; the pipeline then checks every rule again.
+  // this campaign answers go back as new, already given to it (their keyword was just
+  // checked), and the pipeline checks every other rule again. Given to it, so a run that
+  // read the campaigns before this attach, and still sees the campaign waiting, answers
+  // them too instead of skipping them again.
   const { results } = await ctx.db
     .prepare(
       `SELECT id, text FROM comments
@@ -160,14 +266,14 @@ async function attach(ctx: Ctx, campaign: Campaign, post: Media): Promise<boolea
     .all<{ id: string; text: string }>();
   const shortcuts = shortcutKeywords(ctx.settings);
   const early = results.filter((r) => matchComment([attached], post.id, r.text, shortcuts)).map((r) => r.id);
-  await ctx.db.batch([
+  const [, requeued] = await ctx.db.batch([
     listedStatement(ctx, post, now),
     ctx.db
       .prepare(
-        `UPDATE comments SET status = 'new', reason = NULL, campaign_id = NULL, attempts = 0, locked_at = NULL
-         WHERE id IN (SELECT value FROM json_each(?)) AND status = 'skipped' AND reason = 'no matching campaign'`,
+        `UPDATE comments SET status = 'new', reason = NULL, campaign_id = ?2, attempts = 0, locked_at = NULL
+         WHERE id IN (SELECT value FROM json_each(?1)) AND status = 'skipped' AND reason = 'no matching campaign'`,
       )
-      .bind(JSON.stringify(early)),
+      .bind(JSON.stringify(early), campaign.id),
   ]);
-  return true;
+  return requeued?.meta.changes ?? 0;
 }

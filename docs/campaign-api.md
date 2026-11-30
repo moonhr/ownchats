@@ -2,7 +2,7 @@
 
 A tool or agent can set up the campaign for the next post without the dashboard. Give it the caption the post will carry, and OwnChats reads the keyword from that caption, so the keyword in the caption and the campaign's keyword can't differ.
 
-It needs the **API write token**: dashboard, Settings, API write token, Create write token. It is shown once and starts with `ocw_`. It creates campaigns, renames them and changes their keywords, checks captions and sends test leads to the lead webhook ([lead-webhook.md](lead-webhook.md#send-a-test-lead-through-the-api)), and nothing else. It can't read leads, and the read token (`oc_`) can't create anything. Keep it in your password manager and give it only to the tool that sets up campaigns.
+It needs the **API write token**: dashboard, Settings, API write token, Create write token. It is shown once and starts with `ocw_`. It creates campaigns, renames them and changes their keywords, checks captions, looks for a new post now ([below](#look-for-a-new-post-now)) and sends test leads to the lead webhook ([lead-webhook.md](lead-webhook.md#send-a-test-lead-through-the-api)), and nothing else. It can't read leads, and the read token (`oc_`) can't create anything. Keep it in your password manager and give it only to the tool that sets up campaigns.
 
 ## Check a caption
 
@@ -123,3 +123,49 @@ The answer is `200` with the campaign as `GET /api/campaigns` shows it (`counts`
 - `401`: no write token, or the read token.
 
 Each change is in the activity log as "API", with the old and new values.
+
+## Look for a new post now
+
+`POST /api/posts/check` does at once what the Cron does every minute for a campaign waiting for the next post, reading the post list from Instagram past its 10-minute cache. Call it when the post has just gone up (a tool's "I posted" button, say), and keep calling it every minute or two until the campaign attaches: the post is then attached and listed within a minute or so, instead of up to 10. It needs the write token, since it changes campaigns, and takes no body.
+
+```http
+POST /api/posts/check
+Authorization: Bearer <write token>
+```
+
+```json
+{
+  "read": true,
+  "reason": null,
+  "message": "The post list was read from Instagram. Attached campaign 41 (Five agents that run my week).",
+  "problem": null,
+  "list_read_at": "2026-11-30T12:52:10.000Z",
+  "next_read_at": "2026-11-30T12:53:10.000Z",
+  "attached": [
+    {
+      "campaign_id": 41,
+      "name": "Five agents that run my week",
+      "video_id": "SF-40",
+      "media_id": "18000000000000030",
+      "permalink": "https://www.instagram.com/reel/AbCdEf/",
+      "posted_at": "2026-11-30T12:49:02.000Z",
+      "early_comments_queued": 2
+    }
+  ],
+  "still_waiting": []
+}
+```
+
+- `read`: whether this call read the post list from Instagram. `false` is a normal answer, not an error; `reason` then says why.
+- `reason`: `null` when it read, or:
+  - `too_soon`: the list was read less than a minute ago, by an earlier call or by the Cron. It reads once a minute at most, however often it is called, and two calls at once can't both read.
+  - `rate_limited`: Instagram's rate limit is near (above 90% while a campaign waits, above 70% when none does) or reached, or Meta refused this read for its limit. The Cron keeps looking on its own.
+  - `not_connected`: Instagram is not connected. Nothing is read or attached.
+  - `meta_error`: Meta refused for another reason; `problem` has its words. The dashboard shows it as the last look for the next post, as when the Cron's look fails.
+- `list_read_at`: when the post list used was read; `next_read_at`: the earliest time a call can read again.
+- `attached`: the waiting campaigns this call attached to their post, by the Cron's own rule (the first post published since the campaign started waiting whose caption asks for its keyword). Even a call that didn't read attaches from the list read last, which costs no Meta call. `early_comments_queued` counts the comments that reached the post before it attached and that the campaign answers: the next Cron run, within a minute, sends their DMs. Nothing is sent from the call itself, and the answer names no commenter.
+- `still_waiting`: the campaigns that still wait for their post.
+
+A read also stores the posts from the last 2 days in the list, so `GET /api/posts` (read token) has a new post at once, whether or not a campaign waits. Older posts come with the hourly listing.
+
+Calling it again changes nothing that is done: a campaign attaches once, whether by this call or by the Cron, and each early comment is answered once. Each attach is in the activity log as "API". When nobody calls it, the Cron reads exactly as before.
