@@ -131,6 +131,8 @@ SELECT campaign_id, COUNT(DISTINCT conversation_id) AS people FROM tracked_links
 WHERE first_clicked_at IS NOT NULL AND conversation_id IS NOT NULL GROUP BY campaign_id;
 ```
 
+A campaign's number is never given to another one, so a row can name a campaign that has since been deleted. A negative `campaign_id` (`-7`) marks a row of a deleted campaign 7 whose number a later campaign was given, before the 2026-11-30 update stopped that; migration 0020, applied on deploy, marked them.
+
 What a comment's status and reason mean:
 
 | Status: reason | Meaning |

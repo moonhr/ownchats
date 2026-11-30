@@ -1,6 +1,7 @@
 declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
+    UPGRADE_DB: D1Database;
     ADMIN_PASSWORD: string;
     ACCESS_TEAM: string;
     ACCESS_AUD: string;
