@@ -111,6 +111,8 @@ export interface NewCampaignRequest {
   email_mode?: unknown;
   opening_button?: unknown;
   video_id?: unknown;
+  trial?: unknown;
+  trial_of?: unknown;
   name?: unknown;
   active?: unknown;
   dry_run?: unknown;
@@ -146,7 +148,9 @@ export function campaignFromRequest(ctx: Ctx, body: NewCampaignRequest): { input
   const tag = str(body.email_tag);
   const mode = body.email_mode === undefined ? (tag ? "optional" : "none") : str(body.email_mode);
   if (!(EMAIL_MODES as string[]).includes(mode)) errors.push('`email_mode` must be "none", "optional" or "first".');
-  for (const k of ["active", "dry_run"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") errors.push(`\`${k}\` must be true or false.`);
+  if (body.trial_of !== undefined && typeof body.trial_of !== "string") errors.push("`trial_of` must be a string.");
+  if (body.trial === false && str(body.trial_of)) errors.push("`trial_of` names the video a trial copies, so it can't go with `trial` false.");
+  for (const k of ["active", "dry_run", "trial"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") errors.push(`\`${k}\` must be true or false.`);
   if (body.opening_button !== undefined && typeof body.opening_button !== "string") errors.push("`opening_button` must be a string (empty for no button).");
   const link = str(body.link);
   if (!link) errors.push("Send the link to deliver as `link`.");
@@ -158,6 +162,8 @@ export function campaignFromRequest(ctx: Ctx, body: NewCampaignRequest): { input
     ...defaults,
     name: str(body.name) || [linkTitle || keyword, videoId && `(${videoId})`].filter(Boolean).join(" "),
     videoId,
+    trial: body.trial === true || !!str(body.trial_of),
+    trialOf: str(body.trial_of),
     keywords: parseKeywords([keyword, ...spellings].join(",")),
     nextPostAfter: ctx.now(),
     openingButton: typeof body.opening_button === "string" ? body.opening_button.trim() : DEFAULTS.openingButton,

@@ -18,6 +18,10 @@ export interface Campaign {
   name: string;
   /** The video this campaign is for, in the owner's own numbering (for example SF-14). Empty: none. */
   videoId: string;
+  /** The campaign's post is a Trial Reel. Meta's API doesn't say which posts are, so the owner or their tool does. */
+  trial: boolean;
+  /** For a trial copy of an earlier video: that video's id, in the same numbering. Empty: none. Set only on a trial. */
+  trialOf: string;
   keywords: string[];
   anyComment: boolean;
   /** The one post this campaign watches; null for all posts, or while it waits for the next post. */
@@ -70,6 +74,8 @@ interface CampaignRow {
   id: number;
   name: string;
   video_id: string;
+  trial: number;
+  trial_of: string;
   keywords: string;
   any_comment: number;
   media_id: string | null;
@@ -106,6 +112,8 @@ function fromRow(r: CampaignRow): Campaign {
     id: r.id,
     name: r.name,
     videoId: r.video_id ?? "",
+    trial: !!r.trial,
+    trialOf: r.trial_of ?? "",
     keywords: JSON.parse(r.keywords) as string[],
     anyComment: !!r.any_comment,
     mediaId: r.media_id,
@@ -265,6 +273,8 @@ export function campaignFromForm(form: FormData, now: number): { input: Campaign
   const input: CampaignInput = {
     name: text("name"),
     videoId: text("video_id"),
+    trial: form.get("trial") === "on",
+    trialOf: text("trial_of"),
     keywords: parseKeywords(text("keywords")),
     anyComment: form.get("any_comment") === "on",
     mediaId,
@@ -352,6 +362,12 @@ export function validateCampaign(c: CampaignInput): string[] {
   if (c.emailTag.length > MAX_EMAIL_TAG) errors.push(`Keep the email tag under ${MAX_EMAIL_TAG} characters.`);
   if (c.videoId.length > MAX_VIDEO_ID) errors.push(`Keep the video id under ${MAX_VIDEO_ID} characters.`);
   else if (c.videoId && !VIDEO_ID.test(c.videoId)) errors.push(`The video id can use letters, digits, dots, dashes and underscores, like SF-14 ("${c.videoId}").`);
+  if (c.trialOf) {
+    if (c.trialOf.length > MAX_VIDEO_ID) errors.push(`Keep the original's video id under ${MAX_VIDEO_ID} characters.`);
+    else if (!VIDEO_ID.test(c.trialOf)) errors.push(`The original's video id can use letters, digits, dots, dashes and underscores, like SF-9 ("${c.trialOf}").`);
+    else if (c.trialOf.toLowerCase() === c.videoId.toLowerCase()) errors.push("A video can't be a trial of itself.");
+    if (!c.trial) errors.push("Only a Trial Reel can be a trial of another video: tick \"Trial Reel\", or clear \"Trial of\".");
+  }
   if (c.linkTitle.length > MAX_LINK_TITLE) errors.push(`Keep the link's title under ${MAX_LINK_TITLE} characters.`);
   return errors;
 }
@@ -360,6 +376,8 @@ export async function saveCampaign(db: D1Database, c: CampaignInput, id: number 
   const values = [
     c.name,
     c.videoId,
+    c.trial ? 1 : 0,
+    c.trialOf,
     JSON.stringify(c.keywords),
     c.anyComment ? 1 : 0,
     c.mediaId,
@@ -386,7 +404,7 @@ export async function saveCampaign(db: D1Database, c: CampaignInput, id: number 
     c.dmKeyword ? 1 : 0,
     c.active ? 1 : 0,
   ];
-  const columns = `name, video_id, keywords, any_comment, media_id, media_label, public_replies, opening_text, opening_button, email_mode,
+  const columns = `name, video_id, trial, trial_of, keywords, any_comment, media_id, media_label, public_replies, opening_text, opening_button, email_mode,
     email_prompt, email_reask, email_thanks, optional_prompt, optional_thanks, optional_thanks_button, consent_text, email_tag, link_text, links, link_title,
     follow_check, follow_prompt, follow_reask, follow_button, dm_keyword, active`;
   if (id === null) {
@@ -417,13 +435,13 @@ export async function saveCampaign(db: D1Database, c: CampaignInput, id: number 
 }
 
 /**
- * A new name, link title and keyword list, through the API. Only these columns (and
+ * A new name, link title, keyword list, video id and Trial Reel marks, through the API. Only these columns (and
  * `updated_at`), like the switch, so it can't undo another edit saved in the dashboard meanwhile.
  */
-export async function updateCampaignFromApi(db: D1Database, id: number, c: Pick<CampaignInput, "name" | "linkTitle" | "keywords">, now: number): Promise<void> {
+export async function updateCampaignFromApi(db: D1Database, id: number, c: Pick<CampaignInput, "name" | "linkTitle" | "keywords" | "videoId" | "trial" | "trialOf">, now: number): Promise<void> {
   await db
-    .prepare("UPDATE campaigns SET name = ?1, link_title = ?2, keywords = ?3, updated_at = ?4 WHERE id = ?5")
-    .bind(c.name, c.linkTitle, JSON.stringify(c.keywords), now, id)
+    .prepare("UPDATE campaigns SET name = ?1, link_title = ?2, keywords = ?3, video_id = ?4, trial = ?5, trial_of = ?6, updated_at = ?7 WHERE id = ?8")
+    .bind(c.name, c.linkTitle, JSON.stringify(c.keywords), c.videoId, c.trial ? 1 : 0, c.trialOf, now, id)
     .run();
 }
 

@@ -92,6 +92,8 @@ export async function setupWorld(opts: { connected?: boolean } = {}) {
       const input: CampaignInput = {
         name: "Agents library",
         videoId: "",
+        trial: false,
+        trialOf: "",
         keywords: ["AGENTS", "AGENT"],
         anyComment: false,
         mediaId: REEL,

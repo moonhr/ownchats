@@ -26,6 +26,8 @@ function campaign(id: number, overrides: Partial<Campaign> = {}): Campaign {
     id,
     name: `Campaign ${id}`,
     videoId: "",
+    trial: false,
+    trialOf: "",
     keywords: ["AGENTS"],
     anyComment: false,
     mediaId: REEL,

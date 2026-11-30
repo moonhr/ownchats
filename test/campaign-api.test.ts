@@ -51,6 +51,124 @@ describe("video id", () => {
   });
 });
 
+describe("Trial Reels", () => {
+  const dashboard = async (path = "/dashboard") => (await w.fetch(path, { headers: { cookie } })).text();
+  const marks = async () => (await env.DB.prepare("SELECT trial, trial_of FROM campaigns ORDER BY id").all()).results;
+  let write: { authorization: string; "content-type": string };
+  beforeEach(async () => {
+    const page = await (await w.fetch("/dashboard/settings/api-write-token", form({ do: "new" }))).text();
+    write = { authorization: `Bearer ${page.match(/ocw_[A-Za-z0-9_-]+/)![0]}`, "content-type": "application/json" };
+  });
+  const post = (path: string, body: unknown) => w.fetch(path, { method: "POST", headers: write, body: JSON.stringify(body) });
+  const BODY = { caption: "Plan a garden with Claude.\n\nComment PLANT for the guide.", link: "https://example.com/guides/garden", link_title: "Garden plan", video_id: "SF-37" };
+
+  it("is set on the campaign form, shown on the edit page and served by the API", async () => {
+    const res = await w.fetch("/dashboard/campaigns/new", form({ ...NEW, video_id: "SF-37", trial: "on", trial_of: "SF-9" }));
+    expect(res.status).toBe(303);
+    expect(await marks()).toEqual([{ trial: 1, trial_of: "SF-9" }]);
+    const edit = await dashboard(`${res.headers.get("location")}/edit`);
+    expect(edit).toContain('name="trial" checked');
+    expect(edit).toContain('name="trial_of" type="text" value="SF-9"');
+    expect((await apiCampaigns())[0]).toMatchObject({ trial: true, trial_of: "SF-9" });
+    expect((await w.fetch(res.headers.get("location")!, form({ ...NEW, video_id: "SF-37" }))).status).toBe(303);
+    expect(await marks()).toEqual([{ trial: 0, trial_of: "" }]);
+  });
+
+  it("is false and null on a campaign that is no trial", async () => {
+    await w.campaign();
+    expect((await apiCampaigns())[0]).toMatchObject({ trial: false, trial_of: null });
+    expect(await dashboard()).not.toContain('class="pill trial"');
+  });
+
+  it("refuses an original without the trial tick, a bad id, and a video as its own trial", async () => {
+    for (const [data, message] of [
+      [{ trial_of: "SF-9" }, "Only a Trial Reel can be a trial of another video"],
+      [{ trial: "on", trial_of: "SF 9!" }, "video id can use letters, digits"],
+      [{ trial: "on", video_id: "SF-9", trial_of: "sf-9" }, "A video can&#39;t be a trial of itself."],
+    ] as const) {
+      const res = await w.fetch("/dashboard/campaigns/new", form({ ...NEW, ...data }));
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain(message);
+    }
+    expect(await marks()).toEqual([]);
+  });
+
+  it("shows the trial and its original, each linking to the other", async () => {
+    const original = await w.campaign({ name: "Garden plan", videoId: "SF-9" });
+    const trial = await w.campaign({ name: "Garden plan guide (SF-37)", videoId: "SF-37", trial: true, trialOf: "sf-9", mediaId: "18000000000000037" });
+    await env.DB.prepare("INSERT INTO media_stats (media_id, fetched_at, posted_at) VALUES (?, 0, ?)").bind("18000000000000037", w.clock.now() - 3 * 3600_000).run();
+    for (const html of [await dashboard(), await dashboard(`/dashboard/campaigns/${trial}`)]) {
+      expect(html).toContain(`<span class="pill trial">Trial of <a href="/dashboard/campaigns/${original}" title="Garden plan">sf-9</a></span>`);
+      // The id stands beside the name, so the name's own "(SF-37)" is left off.
+      expect(html).toMatch(/Garden plan guide(<\/a>)? <span class="muted small">SF-37<\/span>/);
+    }
+    for (const html of [await dashboard(), await dashboard(`/dashboard/campaigns/${original}`)]) {
+      expect(html).toContain(`<span class="pill trial">Trialled as <a href="/dashboard/campaigns/${trial}" title="Garden plan guide (SF-37)">SF-37</a></span>`);
+    }
+    expect(await dashboard()).toContain("Trial posted <b>3 hours ago</b>");
+  });
+
+  it("names an original without linking when no campaign, or more than one, has its id", async () => {
+    await w.campaign({ name: "Trial of nothing", trial: true, trialOf: "SF-1" });
+    await w.campaign({ name: "A new idea", trial: true });
+    const alone = await dashboard();
+    expect(alone).toContain('<span class="pill trial">Trial of SF-1</span>');
+    expect(alone).toContain('<span class="pill trial">Trial</span>');
+    await w.campaign({ name: "First", videoId: "SF-1" });
+    await w.campaign({ name: "Second", videoId: "SF-1" });
+    expect(await dashboard()).toContain('<span class="pill trial">Trial of SF-1</span>');
+  });
+
+  it("is set by the API when it creates a campaign, where naming the original is enough", async () => {
+    expect((await post("/api/campaigns", { ...BODY, trial_of: "SF-9" })).status).toBe(201);
+    expect(await marks()).toEqual([{ trial: 1, trial_of: "SF-9" }]);
+    for (const body of [{ trial: "yes" }, { trial_of: 9 }, { trial: false, trial_of: "SF-9" }]) {
+      expect((await post("/api/campaigns", { ...BODY, caption: "Comment OTHER", video_id: "SF-38", ...body })).status, JSON.stringify(body)).toBe(422);
+    }
+    expect((await post("/api/campaigns", { ...BODY, caption: "Comment NEWIDEA", video_id: "SF-39", trial: true })).status).toBe(201);
+    expect((await marks())[1]).toEqual({ trial: 1, trial_of: "" });
+  });
+
+  it("is changed by the API on an existing campaign, and nothing else with it", async () => {
+    const id = await w.campaign({ videoId: "SF-37" });
+    const row = async () => (await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(id).first()) as Record<string, unknown>;
+    const before = await row();
+    const res = await post(`/api/campaigns/${id}`, { trial_of: " SF-9 " });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { campaign: Record<string, unknown> }).campaign).toMatchObject({ trial: true, trial_of: "SF-9" });
+    expect(await row()).toEqual({ ...before, trial: 1, trial_of: "SF-9", updated_at: expect.any(Number) });
+    expect((await w.activity()).at(-1)).toMatchObject({ kind: "api", reason: expect.stringContaining("marked as a Trial Reel") });
+    // A rename leaves the marks, an empty original keeps the trial, and taking the trial off clears both.
+    await post(`/api/campaigns/${id}`, { name: "New name" });
+    expect(await row()).toMatchObject({ trial: 1, trial_of: "SF-9" });
+    await post(`/api/campaigns/${id}`, { trial_of: "" });
+    expect(await row()).toMatchObject({ trial: 1, trial_of: "" });
+    await post(`/api/campaigns/${id}`, { trial_of: "SF-9" });
+    await post(`/api/campaigns/${id}`, { trial: false });
+    expect(await row()).toMatchObject({ trial: 0, trial_of: "" });
+    for (const body of [{ trial: "no" }, { trial_of: null }, { trial_of: "SF-37" }, { trial: false, trial_of: "SF-9" }]) {
+      expect((await post(`/api/campaigns/${id}`, body)).status, JSON.stringify(body)).toBe(422);
+    }
+    expect(await row()).toMatchObject({ trial: 0, trial_of: "" });
+  });
+
+  it("lets the API give an original its video id later, so its trials link to it", async () => {
+    const original = await w.campaign({ name: "Garden plan" });
+    await w.campaign({ name: "Trial copy", videoId: "SF-37", trial: true, trialOf: "SF-9" });
+    expect((await post(`/api/campaigns/${original}`, { video_id: " SF-9 " })).status).toBe(200);
+    expect(await dashboard()).toContain(`Trial of <a href="/dashboard/campaigns/${original}"`);
+    expect((await w.activity()).at(-1)).toMatchObject({ kind: "api", reason: expect.stringContaining('video id "" to "SF-9"') });
+    for (const body of [{ video_id: 9 }, { video_id: "SF 9!" }]) expect((await post(`/api/campaigns/${original}`, body)).status).toBe(422);
+    const waiting = { mediaId: null, mediaLabel: null, nextPostAfter: w.clock.now() };
+    const first = await w.campaign({ ...waiting, videoId: "SF-40", keywords: ["ONE"] });
+    const second = await w.campaign({ ...waiting, keywords: ["TWO"] });
+    const refused = await post(`/api/campaigns/${second}`, { video_id: "sf-40" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ campaign_id: first });
+    expect((await post(`/api/campaigns/${first}`, { video_id: "sf-40" })).status).toBe(200);
+  });
+});
+
 describe("what the hub checks before a video goes up", () => {
   it("says where each campaign listens, and since when a waiting one waits", async () => {
     await w.campaign({ name: "One post" });
@@ -281,7 +399,7 @@ describe("POST /api/campaigns", () => {
         expect(((await res.json()) as { errors: string[] }).errors.length).toBeGreaterThan(0);
       }
       expect(((await (await rename(id, { link_title: "x".repeat(201) })).json()) as { error: string }).error).toContain("Keep the link's title under 200 characters.");
-      expect(((await (await rename(id, { name: "Fine", active: false })).json()) as { error: string }).error).toContain("Only `name`, `link_title`, `keywords` and `add_keywords`");
+      expect(((await (await rename(id, { name: "Fine", active: false })).json()) as { error: string }).error).toContain("Only `name`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`");
       expect((await rename(id, { link_title: "x".repeat(200) })).status).toBe(200);
       expect(await row(id)).toEqual({ ...before, link_title: "x".repeat(200), updated_at: expect.any(Number) });
       expect((await w.fetch(`/api/campaigns/${id}`, { method: "POST", headers: write, body: "not json" })).status).toBe(400);
