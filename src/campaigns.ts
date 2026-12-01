@@ -435,13 +435,13 @@ export async function saveCampaign(db: D1Database, c: CampaignInput, id: number 
 }
 
 /**
- * A new name, link title, keyword list, video id and Trial Reel marks, through the API. Only these columns (and
+ * A new name, links, link title, keyword list, video id and Trial Reel marks, through the API. Only these columns (and
  * `updated_at`), like the switch, so it can't undo another edit saved in the dashboard meanwhile.
  */
-export async function updateCampaignFromApi(db: D1Database, id: number, c: Pick<CampaignInput, "name" | "linkTitle" | "keywords" | "videoId" | "trial" | "trialOf">, now: number): Promise<void> {
+export async function updateCampaignFromApi(db: D1Database, id: number, c: Pick<CampaignInput, "name" | "links" | "linkTitle" | "keywords" | "videoId" | "trial" | "trialOf">, now: number): Promise<void> {
   await db
-    .prepare("UPDATE campaigns SET name = ?1, link_title = ?2, keywords = ?3, video_id = ?4, trial = ?5, trial_of = ?6, updated_at = ?7 WHERE id = ?8")
-    .bind(c.name, c.linkTitle, JSON.stringify(c.keywords), c.videoId, c.trial ? 1 : 0, c.trialOf, now, id)
+    .prepare("UPDATE campaigns SET name = ?1, link_title = ?2, keywords = ?3, video_id = ?4, trial = ?5, trial_of = ?6, links = ?7, updated_at = ?8 WHERE id = ?9")
+    .bind(c.name, c.linkTitle, JSON.stringify(c.keywords), c.videoId, c.trial ? 1 : 0, c.trialOf, JSON.stringify(c.links), now, id)
     .run();
 }
 

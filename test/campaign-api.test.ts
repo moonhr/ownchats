@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MetaError } from "../src/meta/client";
+import { OPEN_PAYLOAD_PREFIX } from "../src/campaigns";
+import { MetaError, type OutMessage } from "../src/meta/client";
 import { captionKeywords } from "../src/newcampaign";
 import { saveSettings } from "../src/settings";
 import { BASE, FAN, FAN2, setupWorld, WEBHOOK_SECRET } from "./helpers";
@@ -399,7 +400,7 @@ describe("POST /api/campaigns", () => {
         expect(((await res.json()) as { errors: string[] }).errors.length).toBeGreaterThan(0);
       }
       expect(((await (await rename(id, { link_title: "x".repeat(201) })).json()) as { error: string }).error).toContain("Keep the link's title under 200 characters.");
-      expect(((await (await rename(id, { name: "Fine", active: false })).json()) as { error: string }).error).toContain("Only `name`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`");
+      expect(((await (await rename(id, { name: "Fine", active: false })).json()) as { error: string }).error).toContain("Only `name`, `link`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`");
       expect((await rename(id, { link_title: "x".repeat(200) })).status).toBe(200);
       expect(await row(id)).toEqual({ ...before, link_title: "x".repeat(200), updated_at: expect.any(Number) });
       expect((await w.fetch(`/api/campaigns/${id}`, { method: "POST", headers: write, body: "not json" })).status).toBe(400);
@@ -502,5 +503,86 @@ describe("POST /api/campaigns", () => {
         expect(await keywordsOf(id)).toEqual(["SETUP"]);
       });
     });
+  });
+});
+
+describe("changing a campaign's link through the API", () => {
+  let write: { authorization: string; "content-type": string };
+  beforeEach(async () => {
+    const page = await (await w.fetch("/dashboard/settings/api-write-token", form({ do: "new" }))).text();
+    write = { authorization: `Bearer ${page.match(/ocw_[A-Za-z0-9_-]+/)![0]}`, "content-type": "application/json" };
+  });
+  const post = (path: string, body: unknown) => w.fetch(path, { method: "POST", headers: write, body: JSON.stringify(body) });
+  const row = async (id: number) => (await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(id).first()) as Record<string, unknown>;
+  /** A comment and a tap: the person gets the link message. Returns the URLs its buttons carried. */
+  async function linksSentTo(id: number, who: { id: string; username: string }): Promise<string[]> {
+    await w.sendComment(w.comment("agents", who));
+    await w.tap(who.id, `${OPEN_PAYLOAD_PREFIX}${id}`);
+    const m = w.meta.sentTo(who.id).at(-1)!.message as OutMessage;
+    return m.kind === "buttons" ? m.buttons.flatMap((b) => (b.type === "web_url" ? [b.url] : [])) : [];
+  }
+
+  it("replaces the first link's address, keeping its label, the other links and everything else", async () => {
+    const id = await w.campaign({ links: [{ label: "Get the guide", url: "https://example.com/guides/garden" }, { label: "Bonus", url: "https://example.com/bonus" }] });
+    const before = await row(id);
+    const res = await post(`/api/campaigns/${id}`, { link: " https://example.com/guides/garden?video=SF-37 " });
+    expect(res.status).toBe(200);
+    const links = [
+      { label: "Get the guide", url: "https://example.com/guides/garden?video=SF-37" },
+      { label: "Bonus", url: "https://example.com/bonus" },
+    ];
+    expect(((await res.json()) as { campaign: Record<string, unknown> }).campaign).toMatchObject({ links });
+    expect(await row(id)).toEqual({ ...before, links: JSON.stringify(links), updated_at: expect.any(Number) });
+    expect((await w.activity()).at(-1)).toMatchObject({
+      kind: "api",
+      reason: 'Campaign changed through the API: link "https://example.com/guides/garden" to "https://example.com/guides/garden?video=SF-37"',
+    });
+  });
+
+  it("sends the new link from then on and leaves the links already sent where they lead", async () => {
+    const id = await w.campaign({ links: [{ label: "Get the guide", url: "https://example.com/guides/garden" }] });
+    const [old] = await linksSentTo(id, FAN);
+    expect(await w.realUrl(old!)).toBe("https://example.com/guides/garden");
+    expect((await post(`/api/campaigns/${id}`, { link: "https://example.com/guides/garden?video=SF-37" })).status).toBe(200);
+
+    // The person sent the link before the change keeps the address it was made with.
+    expect(await w.realUrl(old!)).toBe("https://example.com/guides/garden");
+    expect(await env.DB.prepare("SELECT url FROM tracked_links").all()).toMatchObject({ results: [{ url: "https://example.com/guides/garden" }] });
+
+    // A person whose /go/ link is made after the change is sent the new address.
+    w.clock.advance(60_000);
+    const [fresh] = await linksSentTo(id, FAN2);
+    expect(fresh).not.toBe(old);
+    expect(await w.realUrl(fresh!)).toBe("https://example.com/guides/garden?video=SF-37");
+    expect((await env.DB.prepare("SELECT url FROM tracked_links ORDER BY created_at, rowid").all()).results.map((r) => r.url)).toEqual([
+      "https://example.com/guides/garden",
+      "https://example.com/guides/garden?video=SF-37",
+    ]);
+  });
+
+  it("sends the new link without click counting too", async () => {
+    await saveSettings(env.DB, env.ADMIN_PASSWORD, { click_tracking: "off" });
+    const id = await w.campaign({ links: [{ label: "Get the guide", url: "https://example.com/guides/garden" }] });
+    await post(`/api/campaigns/${id}`, { link: "https://example.com/guides/garden?video=SF-37" });
+    expect(await linksSentTo(id, FAN)).toEqual(["https://example.com/guides/garden?video=SF-37"]);
+  });
+
+  it("refuses an empty link, one that isn't a string, and one that isn't a web address, as a create does", async () => {
+    const id = await w.campaign();
+    const before = await row(id);
+    for (const link of ["", "  ", null, 7, ["https://example.com/a"], "example.com/guide", "ftp://example.com/guide"]) {
+      const res = await post(`/api/campaigns/${id}`, { link });
+      expect(res.status, JSON.stringify(link)).toBe(422);
+    }
+    const res = await post(`/api/campaigns/${id}`, { link: "not a link" });
+    expect(((await res.json()) as { error: string }).error).toContain('"not a link" is not a full web address');
+    expect(await row(id)).toEqual(before);
+  });
+
+  it("refuses a link that would make a text message too long", async () => {
+    const id = await w.campaign({ openingButton: "", links: [{ label: "", url: "https://example.com/a" }], linkText: "x".repeat(880) });
+    const res = await post(`/api/campaigns/${id}`, { link: `https://example.com/${"a".repeat(200)}` });
+    expect(res.status).toBe(422);
+    expect(((await row(id)).links as string)).toContain('"https://example.com/a"');
   });
 });

@@ -98,6 +98,16 @@ Content-Type: application/json
 }
 ```
 
+To have a guide link say which video it was sent for, so the guide page can credit each sign-up to that video, give it the video's id:
+
+```http
+POST /api/campaigns/26
+Authorization: Bearer <write token>
+Content-Type: application/json
+
+{ "link": "https://example.com/guides/garden?video=SF-37" }
+```
+
 To add spellings, send only those:
 
 ```http
@@ -111,6 +121,7 @@ Content-Type: application/json
 | Field | Required | Meaning |
 |---|---|---|
 | `name` | one of these | The campaign's new name. It can't be empty. |
+| `link` | one of these | The address the first link leads to, a full web address as on create. Its button label and any other links stay. DMs sent from then on carry it; nothing already sent changes (below). |
 | `link_title` | one of these | What the link leads to. Under 200 characters; an empty string removes the title. |
 | `keywords` | one of these | The whole keyword list, replacing the one it has, as a list of strings. |
 | `add_keywords` | one of these | Spellings to add to the list it has, as a list of strings. Ones it has already are skipped. |
@@ -118,12 +129,14 @@ Content-Type: application/json
 | `trial` | one of these | `true` or `false`: whether the post is a Trial Reel. `false` also clears `trial_of`. |
 | `trial_of` | one of these | The video id a trial copies; it marks the campaign a trial. An empty string removes it and keeps the mark. |
 
-A field left out keeps its value. Send `keywords` or `add_keywords`, not both. Names and titles are trimmed. Keywords are cleaned as the dashboard's keyword field cleans them: trimmed, runs of spaces made one, empty ones dropped, and a repeat dropped whatever its case (`setup` repeats `SETUP`), so the first spelling sent stays. Each keyword matches comments the way the dashboard's do: case doesn't matter, and a space or dash matches any run of spaces and dashes, so `SET UP` already answers "set-up"; extra spellings are still worth adding where people type them. Any other field is refused, so a caller can't believe it changed something it didn't.
+A field left out keeps its value. Send `keywords` or `add_keywords`, not both. Names, links and titles are trimmed. Keywords are cleaned as the dashboard's keyword field cleans them: trimmed, runs of spaces made one, empty ones dropped, and a repeat dropped whatever its case (`setup` repeats `SETUP`), so the first spelling sent stays. Each keyword matches comments the way the dashboard's do: case doesn't matter, and a space or dash matches any run of spaces and dashes, so `SET UP` already answers "set-up"; extra spellings are still worth adding where people type them. Any other field is refused, so a caller can't believe it changed something it didn't.
+
+A new `link` reaches the people sent the link after the change. With clicks counted, each person's `/go/` link is made the first time they are sent it and then leads to the address it was made with, so a person sent the link before the change keeps the old address. If that same person is sent the link again later, their `/go/` link follows the new address, as it does after a link edit in the dashboard.
 
 The answer is `200` with the campaign as `GET /api/campaigns` shows it (`counts` and `post` left out). Refusals, each with `error` in plain words:
 
 - `404`: no campaign with that id.
-- `422`: no field sent, a field that isn't a string (or a list of strings for keywords), an empty name, a title too long or one that would make the message with the link too long, an empty keyword list, a keyword holding a comma or a line break (send each spelling as its own item), both `keywords` and `add_keywords`, keywords on a campaign that answers any comment, or a field other than these (`errors` lists each one).
+- `422`: no field sent, a field that isn't a string (or a list of strings for keywords), an empty name, a link that is empty or not a full web address, a title too long or one that would make the message with the link too long, an empty keyword list, a keyword holding a comma or a line break (send each spelling as its own item), both `keywords` and `add_keywords`, keywords on a campaign that answers any comment, or a field other than these (`errors` lists each one).
 - `409`: a `video_id` another campaign is already waiting for the next post with, on a campaign that waits too (`campaign_id` names it).
 - `409`: a keyword this call adds is already answered by another active keyword campaign on the same post (the same one post, both waiting for the next post, or both on all posts), either way round: `SET UP` clashes with `SET-UP` and with `SET UP NOW`. `error` names the campaign. The dashboard saves such overlaps and lets the older campaign win; the API refuses them, so an agent can't take another campaign's comments. Your shortcut keywords from Settings are shared by every campaign and never clash, and keywords the campaign already has are never checked.
 - `401`: no write token, or the read token.
