@@ -1,7 +1,7 @@
 import { peopleCounts } from "./refused";
 import { health } from "./alerts";
 import { apiAuthorized } from "./auth";
-import { getCampaign, listCampaigns, onAllPosts, ownKeywords, saveCampaign, updateCampaignFromApi, validateCampaign, type Campaign } from "./campaigns";
+import { getCampaign, listCampaigns, onAllPosts, ownDefaults, ownKeywords, saveCampaign, updateCampaignFromApi, validateCampaign, type Campaign } from "./campaigns";
 import { matchesKeyword, parseKeywords } from "./match";
 import { log, type Ctx } from "./context";
 import { listLeads } from "./export";
@@ -178,8 +178,8 @@ async function checkPosts(ctx: Ctx): Promise<Response> {
   });
 }
 
-const EDITABLE = ["name", "link_title", "keywords", "add_keywords", "video_id", "trial", "trial_of"];
-const EDITABLE_WORDS = "`name`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`";
+const EDITABLE = ["name", "link", "link_title", "keywords", "add_keywords", "video_id", "trial", "trial_of"];
+const EDITABLE_WORDS = "`name`, `link`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`";
 
 /** Whether two campaigns listen on the same post: the same one post, both waiting for the next post, or both on every post. */
 function samePost(a: Campaign, b: Campaign): boolean {
@@ -220,10 +220,12 @@ function keywordList(value: unknown, field: string, errors: string[]): string[] 
 }
 
 /**
- * POST /api/campaigns/<id>: a new name, link title, keywords, video id or Trial Reel marks for an existing campaign,
+ * POST /api/campaigns/<id>: a new name, link, link title, keywords, video id or Trial Reel marks for an existing campaign,
  * so the tool that names a video after its hook can follow a later change of hook, an
  * agent can add the spellings a campaign should also answer, and a post found to be a trial can say so. Nothing else on the campaign
- * changes; the rest stays a dashboard edit.
+ * changes; the rest stays a dashboard edit. `link` replaces the first link's address and keeps its button label and the
+ * other links, so a guide link can carry the video it was sent for (`?video=SF-22`). DMs sent from then on carry it; a
+ * /go/ link already sent keeps leading where it did, until that same person is sent the link again.
  */
 async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>): Promise<Response> {
   const c = await getCampaign(ctx.db, id);
@@ -231,8 +233,10 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
   const errors: string[] = [];
   const other = Object.keys(body).filter((k) => !EDITABLE.includes(k));
   if (other.length) errors.push(`Only ${EDITABLE_WORDS} can be changed here; edit the rest in the dashboard (${other.map((k) => `\`${k}\``).join(", ")}).`);
-  if (EDITABLE.every((k) => body[k] === undefined)) errors.push("Send `name`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` or `trial_of`.");
+  if (EDITABLE.every((k) => body[k] === undefined)) errors.push("Send `name`, `link`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` or `trial_of`.");
   if (body.name !== undefined && typeof body.name !== "string") errors.push("`name` must be a string.");
+  // As the create: a string, trimmed, not empty; whether it is a web address is validateCampaign's check below.
+  if (body.link !== undefined && (typeof body.link !== "string" || !body.link.trim())) errors.push("`link` must be the full web address to send, like https://example.com/guide.");
   if (body.link_title !== undefined && typeof body.link_title !== "string") errors.push("`link_title` must be a string (empty for no title).");
   if (body.video_id !== undefined && typeof body.video_id !== "string") errors.push("`video_id` must be a string (empty for none).");
   if (body.trial !== undefined && typeof body.trial !== "boolean") errors.push("`trial` must be true or false.");
@@ -246,9 +250,13 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
   if (add && !add.length) errors.push("`add_keywords` holds no keyword.");
   if (errors.length) return json({ error: errors.join(" "), errors }, 422);
   const keywords = set ?? (add ? parseKeywords([...c.keywords, ...add].join(",")) : c.keywords);
+  const link = typeof body.link === "string" ? body.link.trim() : null;
+  // The first link's address changes; its label and the other links stay. A campaign with no link yet gets one with the default label, as a create does.
+  const links = link === null ? c.links : [c.links[0] ? { ...c.links[0], url: link } : { url: link, label: ownDefaults(ctx.settings).linkLabel }, ...c.links.slice(1)];
   const next = {
     ...c,
     name: typeof body.name === "string" ? body.name.trim() : c.name,
+    links,
     linkTitle: typeof body.link_title === "string" ? body.link_title.trim() : c.linkTitle,
     keywords,
     videoId: typeof body.video_id === "string" ? body.video_id.trim() : c.videoId,
@@ -274,6 +282,7 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
   await updateCampaignFromApi(ctx.db, id, next, ctx.now());
   const changes = [
     next.name !== c.name && `name "${c.name}" to "${next.name}"`,
+    next.links[0]?.url !== c.links[0]?.url && `link "${c.links[0]?.url ?? ""}" to "${next.links[0]?.url}"`,
     next.linkTitle !== c.linkTitle && `link title "${c.linkTitle}" to "${next.linkTitle}"`,
     JSON.stringify(next.keywords) !== JSON.stringify(c.keywords) && `keywords "${c.keywords.join(", ")}" to "${next.keywords.join(", ")}"`,
     next.videoId !== c.videoId && `video id "${c.videoId}" to "${next.videoId}"`,
@@ -361,7 +370,7 @@ export async function handleApi(ctx: Ctx, request: Request, url: URL): Promise<R
         "GET /api/stats": "totals and connection health",
         "GET /api/health": "for a watcher outside OwnChats: ok, the owner alerts open now (key, name, title, message saying what to do, since) and checked_at, when the Cron last checked for them; with no alert URL set it checks on each call instead",
         "POST /api/campaigns": "write token: create a campaign that waits for the next post, from its caption (dry_run: true saves nothing)",
-        "POST /api/campaigns/<id>": "write token: change an existing campaign's name, link_title (what the first link leads to), keywords, video_id or Trial Reel marks, and nothing else; send name and link_title as strings, keywords as the whole list, or add_keywords to add spellings to it, trial as true or false, and trial_of as the video id a trial copies (empty for none)",
+        "POST /api/campaigns/<id>": "write token: change an existing campaign's name, link (the first link's address, keeping its button label and any other links; DMs sent from then on carry it, links already sent are left alone), link_title (what the first link leads to), keywords, video_id or Trial Reel marks, and nothing else; send name, link and link_title as strings, keywords as the whole list, or add_keywords to add spellings to it, trial as true or false, and trial_of as the video id a trial copies (empty for none)",
         "POST /api/campaigns/check": "either token: whether a caption would attach a campaign with these keywords (or campaign_id), and what else it would touch",
         "POST /api/posts/check": "write token: look for a new post now, past the 10-minute cache, at most one read a minute: attaches campaigns waiting for the next post (their earlier comments are answered by the next Cron run) and lists the last 2 days' posts in GET /api/posts (read token) at once; says whether it read (read, reason: too_soon, rate_limited, not_connected or meta_error), what it attached and what still waits, and next_read_at",
         "POST /api/test-lead": "write token: send a lead marked as a test to the lead webhook, as Settings does (email, optional name and campaign_id), and see what the receiver answered",
