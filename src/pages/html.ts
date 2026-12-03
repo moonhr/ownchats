@@ -100,6 +100,13 @@ function navLink(section: Section, href: string, label: string, current: Section
   return section === current ? html`<a aria-current="page" href="${href}">${label}</a>` : html`<a href="${href}">${label}</a>`;
 }
 
+/**
+ * The tab's icon, two overlapping rings, from `assets/ownchats-icon.svg`. Inline as a data address,
+ * so it needs no route (nor an open path behind Cloudflare Access) and fits the page's `img-src https: data:`.
+ */
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#009A8B"/><stop offset="1" stop-color="#007B6E"/></linearGradient></defs><rect width="120" height="120" rx="27" fill="url(#g)"/><circle cx="49" cy="53" r="23" fill="none" stroke="#fff" stroke-width="10"/><circle cx="71" cy="67" r="23" fill="none" stroke="#fff" stroke-width="10"/></svg>`;
+const FAVICON = raw(`<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}">`);
+
 export function page(title: string, body: Html, opts: { nav?: Section; head?: Html } = {}): Response {
   const current = opts.nav;
   // Home is "/", which sends the owner to the dashboard, or to setup while nothing is connected.
@@ -110,7 +117,7 @@ export function page(title: string, body: Html, opts: { nav?: Section; head?: Ht
         <form method="post" action="/logout"><button>Sign out</button></form></div></header>`
     : "";
   const doc = html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${title}</title><style>${raw(STYLE)}</style>${opts.head ?? ""}</head>
+<meta name="robots" content="noindex">${FAVICON}<title>${title}</title><style>${raw(STYLE)}</style>${opts.head ?? ""}</head>
 <body>${nav}<main>${body}</main><script>${raw(COPY_SCRIPT)}</script></body></html>`;
   return new Response(doc.value, {
     headers: {
