@@ -41,6 +41,8 @@ export interface MissedComment {
   beforeStart: boolean;
   /** Milliseconds left in Meta's 7-day window. */
   left: number;
+  /** The post's Instagram address as OwnChats stored it (media_stats), or null when it never read one. */
+  permalink: string | null;
 }
 
 interface Candidate {
@@ -52,6 +54,32 @@ interface Candidate {
   reason: string;
   campaign_id: number | null;
   media_id: string;
+  permalink?: string | null;
+}
+
+/** A writer's Instagram profile, or null when the username is unknown. */
+export function profileUrl(username: string | null): string | null {
+  return username ? `https://www.instagram.com/${encodeURIComponent(username)}/` : null;
+}
+
+/**
+ * The post and the comment on Instagram, from the post's stored permalink and the comment's
+ * Graph API id. Null, so neither link is shown, when the permalink is missing or isn't an
+ * Instagram post or Reel address. The comment address (/p/<shortcode>/c/<id>/) is the one
+ * Instagram's app shares; Meta doesn't document it for Graph API comment ids.
+ */
+export function postLinks(permalink: string | null | undefined, commentId: string): { post: string; comment: string } | null {
+  if (!permalink) return null;
+  let url: URL;
+  try {
+    url = new URL(permalink);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || !/^(www\.)?instagram\.com$/.test(url.hostname)) return null;
+  const m = /^\/(?:[A-Za-z0-9._]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname);
+  if (!m) return null;
+  return { post: url.href, comment: `https://www.instagram.com/p/${m[1]}/c/${encodeURIComponent(commentId)}/` };
 }
 
 /** What is left of Meta's 7-day window for one comment. */
@@ -114,7 +142,8 @@ export async function missedComments(ctx: Ctx, campaigns: Campaign[]): Promise<M
   const [candidates, people] = await ctx.db.batch<Record<string, unknown>>([
     ctx.db
       .prepare(
-        `SELECT id, text, from_id, from_username, commented_at, reason, campaign_id, media_id FROM comments
+        `SELECT id, text, from_id, from_username, commented_at, reason, campaign_id, media_id,
+           (SELECT permalink FROM media_stats WHERE media_stats.media_id = comments.media_id) AS permalink FROM comments
          WHERE ${filter} ORDER BY commented_at DESC LIMIT ${SCAN_LIMIT}`,
       )
       .bind(...binds),
@@ -154,6 +183,7 @@ export async function missedComments(ctx: Ctx, campaigns: Campaign[]): Promise<M
         ...verdict,
         beforeStart: c.commented_at < campaign.createdAt,
         left: c.commented_at + PRIVATE_REPLY_WINDOW - ctx.now(),
+        permalink: c.permalink ?? null,
       });
     }
     list.sort((a, b) => ORDER[a.why] - ORDER[b.why] || b.commentedAt - a.commentedAt);
