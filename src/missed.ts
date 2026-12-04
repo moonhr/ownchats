@@ -1,4 +1,4 @@
-import { answersShortcuts, getCampaign, onAllPosts, ownKeywords, type Campaign } from "./campaigns";
+import { answersShortcuts, getCampaign, listCampaigns, onAllPosts, ownKeywords, type Campaign } from "./campaigns";
 import { log, logStatement, type Ctx } from "./context";
 import { APP_BLOCKED_REASON, explainError, explainHideError, type HideRefusal } from "./meta/client";
 import { CommentText, KeywordSet, matchesKeyword, parseKeywords } from "./match";
@@ -31,8 +31,12 @@ export type MissedWhy = "close" | "long" | "matches" | "before";
 export interface MissedComment {
   id: string;
   text: string;
+  /** The writer's Instagram id: what "Hide all" goes by, since a username can be missing. */
+  fromId: string;
   fromUsername: string | null;
   commentedAt: number;
+  /** The comment's skip reason, kept in the log of a hide for its Undo. */
+  skipReason: string;
   why: MissedWhy;
   /** For "close": the keyword it came close to, and the spelling to add, if one makes sense. */
   keyword: string | null;
@@ -126,7 +130,7 @@ const ORDER: Record<MissedWhy, number> = { close: 0, long: 0, matches: 1, before
  * match now, then those written before the campaign started. Leaves out people
  * who already got the campaign's DM, and comments Meta no longer lets anyone answer.
  */
-export async function missedComments(ctx: Ctx, campaigns: Campaign[]): Promise<Map<number, MissedComment[]>> {
+export async function missedComments(ctx: Ctx, campaigns: Campaign[], fromIds?: string[]): Promise<Map<number, MissedComment[]>> {
   const out = new Map<number, MissedComment[]>();
   if (!campaigns.length) return out;
   const since = ctx.now() - PRIVATE_REPLY_WINDOW + MIN_LEFT;
@@ -137,8 +141,9 @@ export async function missedComments(ctx: Ctx, campaigns: Campaign[]): Promise<M
   const posts = JSON.stringify(campaigns.flatMap((c) => (c.mediaId ? [c.mediaId] : [])));
   const filter = `status = 'skipped' AND from_id IS NOT NULL AND commented_at > ?1 AND (
       (reason = 'written before the campaign started' AND campaign_id IN (SELECT value FROM json_each(?2)))
-      OR (reason = 'no matching campaign' AND (?3 = 1 OR media_id IN (SELECT value FROM json_each(?4)))))`;
-  const binds = [since, ids, allPosts, posts];
+      OR (reason = 'no matching campaign' AND (?3 = 1 OR media_id IN (SELECT value FROM json_each(?4)))))
+      AND (?5 IS NULL OR from_id IN (SELECT value FROM json_each(?5)))`;
+  const binds = [since, ids, allPosts, posts, fromIds ? JSON.stringify(fromIds) : null];
   const [candidates, people] = await ctx.db.batch<Record<string, unknown>>([
     ctx.db
       .prepare(
@@ -178,8 +183,10 @@ export async function missedComments(ctx: Ctx, campaigns: Campaign[]): Promise<M
       list.push({
         id: c.id,
         text: c.text,
+        fromId: c.from_id,
         fromUsername: c.from_username,
         commentedAt: c.commented_at,
+        skipReason: c.reason,
         ...verdict,
         beforeStart: c.commented_at < campaign.createdAt,
         left: c.commented_at + PRIVATE_REPLY_WINDOW - ctx.now(),
@@ -374,6 +381,95 @@ export async function hideMissed(ctx: Ctx, campaignId: number, commentId: string
     logStatement(ctx, { ...entry, outcome: "saved", reason: HIDDEN, detail: row.reason }),
   ]);
   return { ok: true };
+}
+
+/** Refusals after which "Hide all" stops: they hold for the whole account, so the next comment would be refused the same way. */
+const STOPS_HIDE_ALL: ReadonlySet<HideRefusal> = new Set(["limit", "token", "blocked", "permission"]);
+/** Meta calls one press of "Hide all" spends at most, inside the invocation's budget of 45. */
+export const HIDE_ALL_MAX = 40;
+
+export interface HideAllResult {
+  hidden: number;
+  /** Comments Meta refused, by why. They stay listed. */
+  refused: Partial<Record<HideRefusal, number>>;
+  /** Why the run stopped early: an account-wide refusal, or the request's own limit ("budget"). Null when every comment was tried. */
+  stop: HideRefusal | "budget" | null;
+  /** Comments listed but not tried, because the run stopped. */
+  left: number;
+  /** When the run started: the notice finds the comments it hid from here, for their Undo. */
+  since: number;
+}
+
+/** Every comment from this writer that To check lists, on any campaign, each once with the campaign its hide is logged under. */
+async function listedFrom(ctx: Ctx, campaignId: number, fromId: string): Promise<{ m: MissedComment; campaignId: number }[]> {
+  const lists = await missedComments(ctx, await listCampaigns(ctx.db), [fromId]);
+  const found = new Map<string, { m: MissedComment; campaignId: number }>();
+  // Logged under this page's campaign where it lists the comment, so Undo here finds it; else under the first that does.
+  for (const m of lists.get(campaignId) ?? []) found.set(m.id, { m, campaignId });
+  for (const [id, list] of lists) for (const m of list) if (!found.has(m.id)) found.set(m.id, { m, campaignId: id });
+  return [...found.values()].filter((x) => x.m.fromId === fromId).sort((a, b) => a.m.commentedAt - b.m.commentedAt || (a.m.id < b.m.id ? -1 : 1));
+}
+
+/**
+ * "Hide all from @x" under To check: hides, one after another, every comment from one writer
+ * that To check lists on any campaign, as "Hide" does for one. A comment Meta refuses stays
+ * listed and is counted; a refusal that holds for the whole account (rate limit, token,
+ * permission, blocked app) stops the run, as does the request's own limit on Meta calls. The
+ * comments and the log are written in one batch at the end, one log entry per comment tried.
+ */
+export async function hideAllMissed(ctx: Ctx, campaignId: number, fromId: string): Promise<{ problem: "gone" | "hide_offline" } | HideAllResult> {
+  const campaign = await getCampaign(ctx.db, campaignId);
+  if (!campaign || !fromId) return { problem: "gone" };
+  if (!ctx.meta) return { problem: "hide_offline" };
+  const queue = await listedFrom(ctx, campaign.id, fromId);
+  if (!queue.length) return { problem: "gone" };
+  const since = ctx.now();
+  const statements: D1PreparedStatement[] = [];
+  const result: HideAllResult = { hidden: 0, refused: {}, stop: null, left: 0, since };
+  let tried = 0;
+  for (const { m, campaignId: logged } of queue) {
+    if (tried >= HIDE_ALL_MAX || !ctx.budget.take()) {
+      result.stop = "budget";
+      break;
+    }
+    tried++;
+    const entry = { kind: "hidden", campaignId: logged, commentId: m.id, igUserId: fromId, username: m.fromUsername } as const;
+    try {
+      await ctx.meta.hideComment(m.id, true);
+    } catch (err) {
+      const refusal = explainHideError(err);
+      result.refused[refusal] = (result.refused[refusal] ?? 0) + 1;
+      statements.push(logStatement(ctx, { ...entry, outcome: "failed", reason: `could not hide: ${HIDE_LOGGED[refusal]}`, detail: explainError(err).detail }));
+      if (STOPS_HIDE_ALL.has(refusal)) {
+        result.stop = refusal;
+        break;
+      }
+      continue;
+    }
+    result.hidden++;
+    statements.push(
+      ctx.db
+        .prepare(`UPDATE comments SET reason = ?1 WHERE id = ?2 AND status = 'skipped' AND reason IN (SELECT value FROM json_each(?3))`)
+        .bind(HIDDEN, m.id, JSON.stringify(ANSWERABLE)),
+      logStatement(ctx, { ...entry, outcome: "saved", reason: HIDDEN, detail: m.skipReason }),
+    );
+  }
+  result.left = queue.length - tried;
+  if (statements.length) await ctx.db.batch(statements);
+  return result;
+}
+
+/** The comments a "Hide all" run hid from this writer that are still hidden, with the campaign each Undo goes to. */
+export async function hiddenSince(ctx: Ctx, fromId: string, since: number): Promise<{ id: string; text: string; username: string | null; campaignId: number }[]> {
+  const { results } = await ctx.db
+    .prepare(
+      `SELECT c.id, c.text, c.from_username AS username, a.campaign_id AS campaignId FROM activity a JOIN comments c ON c.id = a.comment_id
+       WHERE a.kind = 'hidden' AND a.outcome = 'saved' AND a.ig_user_id = ?1 AND a.at >= ?2 AND c.status = 'skipped' AND c.reason = ?3
+       ORDER BY c.commented_at, c.id LIMIT ${HIDE_ALL_MAX}`,
+    )
+    .bind(fromId, since, HIDDEN)
+    .all<{ id: string; text: string; username: string | null; campaignId: number }>();
+  return results;
 }
 
 /** Whether this comment is hidden from this campaign's To check, so its Undo can be offered. */
