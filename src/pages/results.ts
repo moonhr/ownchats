@@ -181,7 +181,7 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string):
         <p style="margin:0"><b>${profile ? html`<a href="${profile}" target="_blank" rel="noopener noreferrer">@${m.fromUsername}</a>` : "Someone"}</b> <span class="muted small">${fmtTime(m.commentedAt, tz)}, ${timeLeft(m.left)}</span></p>
         <p style="margin:4px 0;overflow-wrap:anywhere">${m.text.length > 280 ? `${m.text.slice(0, 280)}...` : m.text}</p>
         <p class="muted small" style="margin:0">${whyMissed(m, campaign)}${links
-          ? html` <a href="${links.post}" target="_blank" rel="noopener noreferrer">View post</a> · <a href="${links.comment}" target="_blank" rel="noopener noreferrer">View comment</a>`
+          ? html` <a href="${links.post}" target="_blank" rel="noopener noreferrer">View post</a> <a href="${links.comment}" target="_blank" rel="noopener noreferrer">View comment</a>`
           : ""}</p>
         <div class="row" style="margin-top:8px">
           ${campaign.active
