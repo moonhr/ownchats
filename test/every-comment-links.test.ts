@@ -47,6 +47,13 @@ describe("links in Every comment", () => {
     expect(table).toContain("skipped");
     expect(table).toContain(`>@invented_fan</a>`);
     expect(table).toContain(arrow(`https://www.instagram.com/p/Abc_12-3/c/${c.id}/`));
+    // The arrow sits in its own column right after the comment, before what happened.
+    const comment = table.indexOf("what a nice video</td>");
+    const at = table.indexOf("↗");
+    expect(comment).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(comment);
+    expect(table.indexOf(`<span class="pill skipped">`)).toBeGreaterThan(at);
+    expect(table).toContain("<th>Comment</th><th></th><th>What happened</th>");
   });
 
   it("shows no profile link when the username is unknown, and still links the comment", async () => {

@@ -598,12 +598,12 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       <p class="row small">${tab("all", "All")} ${tab("answered", "Answered")} ${tab("skipped", "Skipped")} ${tab("failed", "Failed")}</p>
       ${comments.length === 0
         ? html`<p class="muted">${show === "all" ? "No comments yet." : "None."}</p>`
-        : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th>What happened</th><th></th></tr></thead><tbody>
+        : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th></th><th>What happened</th></tr></thead><tbody>
             ${comments.map(
               (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small">${fmtTime(line.commented_at, tz)}</span></td>
                 <td style="overflow-wrap:anywhere">${commentText(line)}</td>
-                <td>${outcome(line, campaign, names)}</td>
-                <td style="width:1%;white-space:nowrap">${commentArrow(line)}</td></tr>`,
+                <td style="width:1%;white-space:nowrap">${commentArrow(line)}</td>
+                <td>${outcome(line, campaign, names)}</td></tr>`,
             )}</tbody></table>`}
       ${comments.length === COMMENTS_PER_PAGE && lastLine
         ? html`<p><a href="${base}?show=${show}&before=${lastLine.commented_at}#comments">Older</a></p>`
