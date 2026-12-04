@@ -463,8 +463,11 @@ export async function hideAllMissed(ctx: Ctx, campaignId: number, fromId: string
 export async function hiddenSince(ctx: Ctx, fromId: string, since: number): Promise<{ id: string; text: string; username: string | null; campaignId: number }[]> {
   const { results } = await ctx.db
     .prepare(
-      `SELECT c.id, c.text, c.from_username AS username, a.campaign_id AS campaignId FROM activity a JOIN comments c ON c.id = a.comment_id
-       WHERE a.kind = 'hidden' AND a.outcome = 'saved' AND a.ig_user_id = ?1 AND a.at >= ?2 AND c.status = 'skipped' AND c.reason = ?3
+      `SELECT c.id, c.text, c.from_username AS username,
+         (SELECT a.campaign_id FROM activity a WHERE a.comment_id = c.id AND a.kind = 'hidden' AND a.outcome = 'saved' ORDER BY a.at DESC, a.id DESC LIMIT 1) AS campaignId
+       FROM comments c
+       WHERE c.status = 'skipped' AND c.reason = ?3
+         AND c.id IN (SELECT comment_id FROM activity WHERE kind = 'hidden' AND outcome = 'saved' AND ig_user_id = ?1 AND at >= ?2)
        ORDER BY c.commented_at, c.id LIMIT ${HIDE_ALL_MAX}`,
     )
     .bind(fromId, since, HIDDEN)

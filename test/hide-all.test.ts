@@ -77,6 +77,9 @@ describe("Hide all from one account under To check", () => {
     expect(w.meta.hidden.has(ids[1]!)).toBe(false);
     expect(await listed(id)).toContain(ids[1]);
     expect((await page(cookie, location)).split("Undo</button>")).toHaveLength(4);
+    // Hidden again, it still gets one Undo, not one per hide.
+    await post(cookie, `/dashboard/campaigns/${id}/hide`, { comment_id: ids[1]! });
+    expect((await page(cookie, location)).split("Undo</button>")).toHaveLength(5);
   });
 
   it("keeps D1 to a fixed number of queries however many comments it hides", async () => {
@@ -170,6 +173,12 @@ describe("Hide all from one account under To check", () => {
       body: new URLSearchParams({ from_id: SPAMMER.id }),
     });
     expect(crossSite.status).toBe(403);
+    const signedOut = await w.fetch(`/dashboard/campaigns/${id}/hide-all`, {
+      method: "POST",
+      headers: { origin: BASE, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ from_id: SPAMMER.id }),
+    });
+    expect(signedOut.status).toBe(303);
     expect(w.meta.hidden.size).toBe(0);
   });
 });
