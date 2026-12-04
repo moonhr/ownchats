@@ -254,6 +254,10 @@ export class GraphMetaClient implements MetaClient {
     await this.post(`${this.igUserId}/likes`, undefined, { comment_id: commentId });
   }
 
+  async hideComment(commentId: string, hide: boolean) {
+    await this.post(commentId, undefined, { hide: String(hide) });
+  }
+
   async sendPrivateReply(commentId: string, message: OutMessage) {
     const res = await this.post<{ message_id?: string; recipient_id?: string }>(`${this.igUserId}/messages`, {
       recipient: { comment_id: commentId },

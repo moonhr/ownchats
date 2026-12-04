@@ -64,7 +64,8 @@ export async function campaignTotals(ctx: Ctx): Promise<CampaignTotals> {
     ctx.db.prepare(`SELECT campaign_id, COUNT(*) AS n FROM leads WHERE 1${without("ig_user_id", own.people)} GROUP BY campaign_id`),
     // Grouped by campaign only, in activity_outcome's order: grouping by kind too made SQLite sort, which D1 counts as a second read of every row.
     ctx.db.prepare(
-      `SELECT campaign_id, COUNT(*) AS n, SUM(kind = 'private_reply' OR kind = 'message') AS dms, SUM(kind = 'public_reply') AS public_replies, SUM(kind = 'lead_webhook') AS webhooks
+      // A refused Hide is counted out in the SUM, not the WHERE, which keeps this plan on the index.
+      `SELECT campaign_id, SUM(kind NOT IN ('hidden', 'unhidden')) AS n, SUM(kind = 'private_reply' OR kind = 'message') AS dms, SUM(kind = 'public_reply') AS public_replies, SUM(kind = 'lead_webhook') AS webhooks
        FROM activity WHERE outcome = 'failed' AND kind != 'like' AND campaign_id IS NOT NULL GROUP BY campaign_id`,
     ),
     ctx.db.prepare(clicked(own)),
@@ -145,9 +146,10 @@ export async function campaignRecent(ctx: Ctx): Promise<Map<number, CampaignRece
 /**
  * How many things failed since this time and need the owner, from the log. A public reply and a like
  * are left out: they are only tried once the DM went out, so the person already has what they asked for.
+ * So is a refused Hide on To check, or its Undo: the owner clicked, and the page told them why at once.
  */
 export async function failuresSince(ctx: Ctx, since: number): Promise<number> {
-  const row = await ctx.db.prepare("SELECT COUNT(*) AS n FROM activity WHERE outcome = 'failed' AND kind NOT IN ('public_reply', 'like') AND at > ?").bind(since).first<{ n: number }>();
+  const row = await ctx.db.prepare("SELECT COUNT(*) AS n FROM activity WHERE outcome = 'failed' AND kind NOT IN ('public_reply', 'like', 'hidden', 'unhidden') AND at > ?").bind(since).first<{ n: number }>();
   return row?.n ?? 0;
 }
 
@@ -263,7 +265,7 @@ export async function campaignResults(ctx: Ctx, campaign: { id: number; mediaId:
     ctx.db
       .prepare(
         `SELECT kind, COALESCE(reason, 'no reason given') AS reason, COUNT(*) AS n, MAX(at) AS last FROM activity
-         WHERE campaign_id = ? AND outcome = 'failed' GROUP BY kind, reason ORDER BY last DESC`,
+         WHERE campaign_id = ? AND outcome = 'failed' AND kind NOT IN ('hidden', 'unhidden') GROUP BY kind, reason ORDER BY last DESC`,
       )
       .bind(campaign.id),
   ]);

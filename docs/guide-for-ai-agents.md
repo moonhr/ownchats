@@ -170,6 +170,8 @@ People who already got the campaign's DM aren't listed. To answer one, with the 
 
 Each comment can be answered once. A second click, or the form sent again, does nothing.
 
+A comment not worth answering can leave the list two ways, and neither sends anything or counts anyone. **Ignore** only takes it off To check. **Hide** also hides it on Instagram, for everyone but its writer, who isn't told: for spam. Hide works with the campaign off, needs Instagram connected, and uses `instagram_manage_comments`, which the default configuration already has. If Meta refuses, the comment stays listed and the page says why. Right after a hide, **Undo** shows it again and puts it back in To check. Nothing is hidden without the owner's click; nobody knows yet whether a hidden comment still counts in the post's comment count.
+
 On a copy deployed before 2026-11-05, which has no To check list, mark the comment as not yet handled instead, after fixing the spelling in the campaign:
 
 ```sql
