@@ -1,7 +1,7 @@
 import { getCampaign, listCampaigns, type Campaign } from "../campaigns";
 import { trackingBase } from "../clicks";
 import type { Ctx } from "../context";
-import type { Media } from "../meta/client";
+import { APP_BLOCKED_REASON, type HideRefusal, type Media } from "../meta/client";
 import { MISSING_PERMISSION, readMediaStats, type MediaStats } from "../insights";
 import {
   ANSWER_PROBLEM,
@@ -9,6 +9,8 @@ import {
   answerOutcome,
   HIDE_PROBLEM,
   hiddenFrom,
+  hiddenSince,
+  hideAllMissed,
   hideMissed,
   ignoreMissed,
   missedComments,
@@ -163,17 +165,27 @@ function whyMissed(m: MissedComment, campaign: Campaign): string {
     : "Has the keyword now: it came in while the campaign was off, or before this spelling was added.";
 }
 
-function missedSection(campaign: Campaign, missed: MissedComment[], tz: string): Html {
+/** "Hide all from @x", on a writer's cards when To check lists more than one comment from them, on any campaign. */
+function hideAllButton(base: string, m: MissedComment, who: string, here: number, total: number): Html {
+  if (total < 2) return html``;
+  const elsewhere = total - here;
+  const ask = `Hide all ${total} comments from ${who} on Instagram${elsewhere > 0 ? `, ${elsewhere} of them under other campaigns` : ""}? They are hidden for everyone but their writer, who isn't told. Nothing is sent, they leave To check, and nobody is counted.`;
+  return html`<form method="post" action="${base}/hide-all" data-ask="${ask}" onsubmit="return confirm(this.dataset.ask)">
+    <input type="hidden" name="from_id" value="${m.fromId}"><button class="secondary">Hide all from ${who}</button></form>`;
+}
+
+function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, listedByWriter: Map<string, number>): Html {
   if (!missed.length) return html``;
   const base = `/dashboard/campaigns/${campaign.id}`;
   const action = `${base}/answer`;
   return html`<h2>To check (${missed.length})</h2>
     <p class="muted small">Skipped comments this campaign can still answer. Answering sends its usual DM and public reply, once, to that one person.
       If another tool already answered a comment, Meta refuses and nothing is sent. Copy reply gives you the campaign's message, with a tracked link for that person, to paste in Instagram yourself.
-      Answered them yourself in Instagram? Mark them answered by hand. Not worth answering? Ignore it: it leaves the list and counts nowhere. Spam? Hide it: Instagram hides it for everyone but its writer, who isn't told, and it leaves the list like an ignored one. These four send nothing.</p>
+      Answered them yourself in Instagram? Mark them answered by hand. Not worth answering? Ignore it: it leaves the list and counts nowhere. Spam? Hide it: Instagram hides it for everyone but its writer, who isn't told, and it leaves the list like an ignored one. These four send nothing. When the same account left several comments, Hide all from it hides every one of them that To check lists, on any campaign, after one confirm.</p>
     ${campaign.active ? "" : html`<p class="warn small">The campaign is off. Switch it on to answer these from OwnChats.</p>`}
     ${missed.slice(0, MISSED_SHOWN).map((m) => {
       const who = m.fromUsername ? `@${m.fromUsername}` : "this person";
+      const here = missed.filter((o) => o.fromId === m.fromId).length;
       const ask = `Send this campaign's DM to ${who}?`;
       const profile = profileUrl(m.fromUsername);
       const links = postLinks(m.permalink, m.id);
@@ -201,6 +213,7 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string):
             <input type="hidden" name="comment_id" value="${m.id}"><button class="secondary">Ignore</button></form>
           <form method="post" action="${base}/hide" data-ask="${`Hide this comment from ${who} on Instagram? It is hidden for everyone but its writer, who isn't told. Nothing is sent, it leaves To check, and nobody is counted.`}" onsubmit="return confirm(this.dataset.ask)">
             <input type="hidden" name="comment_id" value="${m.id}"><button class="secondary">Hide</button></form>
+          ${hideAllButton(base, m, who, here, Math.max(here, listedByWriter.get(m.fromId) ?? 0))}
         </div>
       </div>`;
     })}
@@ -274,6 +287,79 @@ export async function hideMissedForm(ctx: Ctx, request: Request, id: number): Pr
   return redirect(`/dashboard/campaigns/${id}?${"problem" in result ? `problem=${result.problem}` : `hidden=${encodeURIComponent(commentId)}`}#to-check`);
 }
 
+/** "Hide all from @x" under To check: hides every comment To check lists from one writer, on the owner's click only. */
+export async function hideAllMissedForm(ctx: Ctx, request: Request, id: number): Promise<Response> {
+  const form = await request.formData();
+  const fromId = String(form.get("from_id") ?? "").trim();
+  const result = await hideAllMissed(ctx, id, fromId);
+  const base = `/dashboard/campaigns/${id}`;
+  if ("problem" in result) return redirect(`${base}?problem=${result.problem}#to-check`);
+  const q = new URLSearchParams({ hidden_from: fromId, since: String(result.since), hid: String(result.hidden) });
+  const refused = Object.entries(result.refused).map(([why, n]) => `${why}:${n}`);
+  if (refused.length) q.set("refused", refused.join(","));
+  if (result.stop && result.left > 0) {
+    q.set("stop", result.stop);
+    q.set("left", String(result.left));
+  }
+  return redirect(`${base}?${q}#to-check`);
+}
+
+/** Why Meta refused some comments of a "Hide all", in the dashboard's words. */
+const HIDE_ALL_REFUSED: Record<HideRefusal, string> = {
+  deleted: "Instagram can't find the comment any more, probably deleted, and Ignore takes it off the list",
+  permission: "hiding needs instagram_manage_comments in your Meta login configuration: add it, then reconnect on the setup page",
+  limit: "Meta's rate limit or an outage",
+  token: "Instagram's token expired or was revoked: reconnect on the setup page",
+  blocked: APP_BLOCKED_REASON,
+  refused: "the activity log has Meta's reason",
+};
+
+/** Why a "Hide all" stopped before the end, and what to do about the rest. */
+function stoppedLine(stop: string, left: number): string {
+  const rest = `${plural(left, "comment")} not tried yet`;
+  if (stop === "budget") return `Stopped after the most one press asks Instagram for: ${rest}. Press Hide all again for the rest.`;
+  if (stop === "limit") return `Stopped there rather than ask Meta again: ${rest}. Try again in a few minutes.`;
+  return `Stopped there, since the rest would be refused the same way: ${rest}.`;
+}
+
+/** What the last "Hide all" did: how many were hidden, refused and left, with an Undo for each comment still hidden. */
+async function hideAllNotice(ctx: Ctx, url: URL): Promise<Html> {
+  const fromId = url.searchParams.get("hidden_from");
+  const since = Number(url.searchParams.get("since"));
+  if (!fromId || !Number.isSafeInteger(since)) return html``;
+  const hid = Math.max(0, Number(url.searchParams.get("hid")) || 0);
+  const refused = (url.searchParams.get("refused") ?? "")
+    .split(",")
+    .map((part) => part.split(":"))
+    .filter((p): p is [HideRefusal, string] => p.length === 2 && Object.hasOwn(HIDE_ALL_REFUSED, p[0]!) && Number(p[1]) > 0)
+    .map(([why, n]) => ({ why, n: Number(n) }));
+  const refusedTotal = refused.reduce((sum, r) => sum + r.n, 0);
+  const stop = url.searchParams.get("stop");
+  const left = Math.max(0, Number(url.searchParams.get("left")) || 0);
+  const still = await hiddenSince(ctx, fromId, since);
+  const username = still[0]?.username ?? null;
+  const who = username ? `@${username}` : "this person";
+  const lines: string[] = [];
+  if (refusedTotal) {
+    const why = refused.map((r) => (refused.length > 1 ? `${HIDE_ALL_REFUSED[r.why]} (${r.n})` : HIDE_ALL_REFUSED[r.why])).join("; ");
+    lines.push(`Meta refused ${refusedTotal}: ${why}. ${refusedTotal === 1 ? "It stays" : "They stay"} under To check, and the activity log has Meta's words.`);
+  }
+  if (stop && left) lines.push(stoppedLine(stop, left));
+  return html`<div class="card ${refusedTotal || left ? "notice" : ""}">
+    <p class="${hid ? "ok" : ""}" style="margin:0">${hid
+      ? `Hidden on Instagram: ${plural(hid, "comment")}${username ? ` from ${who}` : ""}. Nothing was sent, and ${username ? who : "their writer"} isn't told.`
+      : "Nothing was hidden."}</p>
+    ${lines.map((l) => html`<p style="margin:6px 0 0">${l}</p>`)}
+    ${still.length
+      ? html`<details style="margin-top:6px"><summary class="small">Undo one of them</summary>
+          ${still.map(
+            (c) => html`<div class="row small" style="margin-top:4px"><span style="flex:1;overflow-wrap:anywhere">${c.text.length > 120 ? `${c.text.slice(0, 120)}...` : c.text}</span>
+              <form method="post" action="/dashboard/campaigns/${c.campaignId}/unhide">
+                <input type="hidden" name="comment_id" value="${c.id}"><button class="secondary">Undo</button></form></div>`,
+          )}</details>`
+      : ""}</div>`;
+}
+
 /** Undo of "Hide": shows the comment again on Instagram and puts it back in To check. */
 export async function unhideMissedForm(ctx: Ctx, request: Request, id: number): Promise<Response> {
   const form = await request.formData();
@@ -345,6 +431,26 @@ export async function answerMissedForm(ctx: Ctx, request: Request, id: number): 
   return redirect(`${base}?answered=${encodeURIComponent(commentId)}#to-check`);
 }
 
+/**
+ * How many comments To check lists from each writer shown, on any campaign, each comment once,
+ * for "Hide all". One more scan, of these writers' comments only, and none when nothing is listed.
+ */
+async function countByWriter(ctx: Ctx, all: Campaign[], shown: MissedComment[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const writers = [...new Set(shown.map((m) => m.fromId))];
+  if (!writers.length) return counts;
+  const lists = await missedComments(ctx, all, writers);
+  const seen = new Set<string>();
+  for (const list of lists.values()) {
+    for (const m of list) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      counts.set(m.fromId, (counts.get(m.fromId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 /** "190 asked: 174 answered by OwnChats, 16 by hand, none waiting on you." */
 function peopleLine(p: PeopleCounts | undefined): Html {
   if (!p) return html`Nobody has asked yet.`;
@@ -386,12 +492,13 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
   }
   const notice = await answerNotice(ctx, url);
   const missed = (await missedComments(ctx, [campaign])).get(campaign.id) ?? [];
+  const all = await listCampaigns(ctx.db);
+  const listedByWriter = await countByWriter(ctx, all, missed.slice(0, MISSED_SHOWN));
   const refusedAll = await refusedSends(ctx, [campaign.id]);
   const refused = refusedAll.get(campaign.id) ?? [];
   const people = (await peopleCounts(ctx, [campaign.id], refusedAll)).get(campaign.id);
   const results = await campaignResults(ctx, campaign);
   const comments = await listCampaignComments(ctx, campaign, { show, before, limit: COMMENTS_PER_PAGE });
-  const all = await listCampaigns(ctx.db);
   const names = new Map(all.map((c) => [c.id, c.name]));
   const activity = await listActivity(ctx, { campaignId: campaign.id, limit: 50 });
   const stats = campaign.mediaId ? (await readMediaStats(ctx, [campaign.mediaId])).get(campaign.mediaId) : undefined;
@@ -431,7 +538,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       ${waitingNotice(ctx, campaign)}
       ${postNumbers(campaign, stats, fc.dmsSent, fc.links, tz)}
 
-      <div id="to-check">${notice}${sendNotice(url)}${await hideNotice(ctx, campaign.id, url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz)}</div>
+      <div id="to-check">${notice}${sendNotice(url)}${await hideNotice(ctx, campaign.id, url)}${await hideAllNotice(ctx, url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz, listedByWriter)}</div>
 
       <h2>People</h2>
       <p>${peopleLine(people)}</p>
