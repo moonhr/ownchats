@@ -151,8 +151,7 @@ function outcome(line: CommentLine, campaign: Campaign, names: Map<number, strin
 function commentText(line: CommentLine): Html {
   if (!line.text && line.reason === "person deleted") return html`<span class="muted">(deleted on request)</span>`;
   const text = line.text.length > 280 ? `${line.text.slice(0, 280)}...` : line.text;
-  const links = viewLinks(line.permalink, line.id);
-  return html`${line.parent_id ? html`<span class="muted small">reply: </span>` : ""}${text}${links ? html`<br><span class="small">${links}</span>` : ""}`;
+  return html`${line.parent_id ? html`<span class="muted small">reply: </span>` : ""}${text}`;
 }
 
 /** The writer's @name, linked to their Instagram profile in a new tab; `unknown` when the username isn't known. */
@@ -167,6 +166,12 @@ function viewLinks(permalink: string | null, commentId: string): Html | string {
   return links
     ? html` <a href="${links.post}" target="_blank" rel="noopener noreferrer">View post</a> <a href="${links.comment}" target="_blank" rel="noopener noreferrer">View comment</a>`
     : "";
+}
+
+/** A narrow ↗ to the comment on Instagram, in a new tab, for the Every comment table; nothing when the post's permalink is missing or doesn't parse. */
+function commentArrow(line: CommentLine): Html | string {
+  const links = line.text || line.reason !== "person deleted" ? postLinks(line.permalink, line.id) : null;
+  return links ? html`<a href="${links.comment}" target="_blank" rel="noopener noreferrer" title="View comment on Instagram" aria-label="View comment on Instagram">↗</a>` : "";
 }
 
 function whyMissed(m: MissedComment, campaign: Campaign): string {
@@ -593,11 +598,12 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       <p class="row small">${tab("all", "All")} ${tab("answered", "Answered")} ${tab("skipped", "Skipped")} ${tab("failed", "Failed")}</p>
       ${comments.length === 0
         ? html`<p class="muted">${show === "all" ? "No comments yet." : "None."}</p>`
-        : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th>What happened</th></tr></thead><tbody>
+        : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th>What happened</th><th></th></tr></thead><tbody>
             ${comments.map(
               (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small">${fmtTime(line.commented_at, tz)}</span></td>
                 <td style="overflow-wrap:anywhere">${commentText(line)}</td>
-                <td>${outcome(line, campaign, names)}</td></tr>`,
+                <td>${outcome(line, campaign, names)}</td>
+                <td style="width:1%;white-space:nowrap">${commentArrow(line)}</td></tr>`,
             )}</tbody></table>`}
       ${comments.length === COMMENTS_PER_PAGE && lastLine
         ? html`<p><a href="${base}?show=${show}&before=${lastLine.commented_at}#comments">Older</a></p>`
