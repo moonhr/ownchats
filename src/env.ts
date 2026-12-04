@@ -20,6 +20,14 @@ export interface Env {
    * a page is opened on. Empty or missing: OwnChats remembers the address its pages are opened on.
    */
   PUBLIC_URL?: string;
+  /**
+   * Optional: the owner's other apps, for the switcher under the name top left. A JSON list, in the
+   * order shown, of { "mark": "O", "name": "OwnChats", "line": "Comment to DM", "href": "https://...",
+   * "current": true }, with exactly one entry marked current (this copy, which links to "/"). Given as
+   * a JSON string or, in wrangler.jsonc "vars", as the list itself. Empty, missing or not valid: the
+   * name alone, linking home.
+   */
+  APP_SWITCHER?: string | unknown[];
   /** Override for the Graph API host, for tests or a proxy. Defaults to https://graph.facebook.com */
   META_GRAPH_BASE?: string;
 }
