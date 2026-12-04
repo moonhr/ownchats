@@ -762,6 +762,8 @@ export const KIND_LABEL: Record<string, string> = {
   alert: "Alert",
   by_hand: "By hand",
   ignored: "Ignored",
+  hidden: "Hidden",
+  unhidden: "Shown again",
 };
 
 /**

@@ -25,6 +25,8 @@ export class FakeMeta implements MetaClient {
   privateReplied = new Set<string>();
   /** Comments the account liked. */
   liked = new Set<string>();
+  /** Comments the account hid. */
+  hidden = new Set<string>();
   /** People whose accounts are private: Meta refuses to like their comments. */
   privateAccounts = new Set<string>();
   sent: Sent[] = [];
@@ -138,6 +140,12 @@ export class FakeMeta implements MetaClient {
     if (!comment) throw new MetaError("Invalid parameter: comment not found", 400, 100, 33);
     if (comment.fromId && this.privateAccounts.has(comment.fromId)) throw new MetaError("Media and Comments from Private Accounts cannot be liked", 400, 100);
     this.liked.add(commentId);
+  }
+  async hideComment(commentId: string, hide: boolean) {
+    this.call("hideComment");
+    if (!this.comments.has(commentId)) throw new MetaError("Invalid parameter: comment not found", 400, 100, 33);
+    if (hide) this.hidden.add(commentId);
+    else this.hidden.delete(commentId);
   }
   async sendPrivateReply(commentId: string, message: OutMessage) {
     this.call("sendPrivateReply");

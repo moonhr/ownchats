@@ -28,6 +28,12 @@ export interface MetaClient {
    */
   likeComment(commentId: string): Promise<void>;
   /**
+   * Hides a comment on one of the account's posts (`hide=true`), or shows it again (`hide=false`).
+   * A hidden comment stays visible to its writer, who isn't told. Needs instagram_manage_comments,
+   * which OwnChats already asks for. Hiding a comment already hidden does nothing.
+   */
+  hideComment(commentId: string, hide: boolean): Promise<void>;
+  /**
    * The one private reply Meta allows per comment, within 7 days of it. Meta
    * answers with the person's messaging id, which taps and DMs will come from.
    */
@@ -296,6 +302,25 @@ export function explainLikeError(err: unknown): { reason: string; detail: string
   if (err.message.toLowerCase().includes("private")) return { ...explained, reason: "this person's account is private, and Meta doesn't allow liking their comments (the DM still went out)" };
   if (err.code === 100 && err.subcode === 33) return { ...explained, reason: "this comment can't be liked, it may be hidden or deleted (the DM still went out)" };
   return { ...explained, reason: `${explained.reason} (the DM still went out)` };
+}
+
+/** Why the owner's Hide (or its Undo) did nothing, as a fixed key the page has words for. */
+export type HideRefusal = "deleted" | "permission" | "limit" | "token" | "blocked" | "refused";
+
+/**
+ * Sorts a refused hide into one of HideRefusal. Hide is a button, never retried, and the object
+ * Meta can't reach is the comment, so knownReason's words (subcode 33 as the connection, a
+ * rate limit that "will retry", code 200 as Development mode) don't fit it.
+ */
+export function explainHideError(err: unknown): HideRefusal {
+  if (!(err instanceof MetaError)) return "refused";
+  const m = err.message.toLowerCase();
+  if (err.code === 190) return "token";
+  if (err.appBlocked) return "blocked";
+  if (err.transient) return "limit";
+  if (err.code === 100 && (err.subcode === 33 || m.includes("does not exist") || m.includes("not found"))) return "deleted";
+  if (err.code === 10 || err.code === 200 || err.code === 3 || (err.code === 100 && m.includes("permission"))) return "permission";
+  return "refused";
 }
 
 // Codes from Meta's Messenger Platform error list and reports from other tools.

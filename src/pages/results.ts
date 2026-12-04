@@ -3,7 +3,21 @@ import { trackingBase } from "../clicks";
 import type { Ctx } from "../context";
 import type { Media } from "../meta/client";
 import { MISSING_PERMISSION, readMediaStats, type MediaStats } from "../insights";
-import { ANSWER_PROBLEM, answerMissed, answerOutcome, ignoreMissed, missedComments, timeLeft, type AnswerProblem, type MissedComment } from "../missed";
+import {
+  ANSWER_PROBLEM,
+  answerMissed,
+  answerOutcome,
+  HIDE_PROBLEM,
+  hiddenFrom,
+  hideMissed,
+  ignoreMissed,
+  missedComments,
+  timeLeft,
+  unhideMissed,
+  type AnswerProblem,
+  type HideProblem,
+  type MissedComment,
+} from "../missed";
 import { recentMedia } from "../pipeline/poll";
 import { handReply, markAnsweredByHand, peopleCounts, refusedSends, sendRefused, type PeopleCounts, type RefusedSend } from "../refused";
 import { shortcutKeywords } from "../settings";
@@ -41,6 +55,7 @@ const REASON: Record<string, string> = {
   "no matching campaign": "no keyword matched",
   "person deleted": "deleted on request",
   "ignored on To check": "ignored on To check",
+  "hidden on To check": "hidden on Instagram from To check",
 };
 
 const reason = (r: string | null) => (r ? REASON[r] ?? r : "");
@@ -153,7 +168,7 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string):
   return html`<h2>To check (${missed.length})</h2>
     <p class="muted small">Skipped comments this campaign can still answer. Answering sends its usual DM and public reply, once, to that one person.
       If another tool already answered a comment, Meta refuses and nothing is sent. Copy reply gives you the campaign's message, with a tracked link for that person, to paste in Instagram yourself.
-      Answered them yourself in Instagram? Mark them answered by hand. Not worth answering? Ignore it: it leaves the list and counts nowhere. These three send nothing.</p>
+      Answered them yourself in Instagram? Mark them answered by hand. Not worth answering? Ignore it: it leaves the list and counts nowhere. Spam? Hide it: Instagram hides it for everyone but its writer, who isn't told, and it leaves the list like an ignored one. These four send nothing.</p>
     ${campaign.active ? "" : html`<p class="warn small">The campaign is off. Switch it on to answer these from OwnChats.</p>`}
     ${missed.slice(0, MISSED_SHOWN).map((m) => {
       const who = m.fromUsername ? `@${m.fromUsername}` : "this person";
@@ -178,6 +193,8 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string):
             <input type="hidden" name="type" value="missed"><input type="hidden" name="id" value="${m.id}"><button class="secondary">Already answered by hand</button></form>
           <form method="post" action="${base}/ignore" data-ask="${`Ignore this comment from ${who}? Nothing is sent, it leaves To check, and nobody is counted.`}" onsubmit="return confirm(this.dataset.ask)">
             <input type="hidden" name="comment_id" value="${m.id}"><button class="secondary">Ignore</button></form>
+          <form method="post" action="${base}/hide" data-ask="${`Hide this comment from ${who} on Instagram? It is hidden for everyone but its writer, who isn't told. Nothing is sent, it leaves To check, and nobody is counted.`}" onsubmit="return confirm(this.dataset.ask)">
+            <input type="hidden" name="comment_id" value="${m.id}"><button class="secondary">Hide</button></form>
         </div>
       </div>`;
     })}
@@ -243,6 +260,33 @@ export async function ignoreMissedForm(ctx: Ctx, request: Request, id: number): 
   return redirect(`/dashboard/campaigns/${id}?${ok ? "ignored=1" : "problem=gone"}#to-check`);
 }
 
+/** The "Hide" button under To check: hides the comment on Instagram on the owner's click only. Sends nothing, counts nobody. */
+export async function hideMissedForm(ctx: Ctx, request: Request, id: number): Promise<Response> {
+  const form = await request.formData();
+  const commentId = String(form.get("comment_id") ?? "").trim();
+  const result = await hideMissed(ctx, id, commentId);
+  return redirect(`/dashboard/campaigns/${id}?${"problem" in result ? `problem=${result.problem}` : `hidden=${encodeURIComponent(commentId)}`}#to-check`);
+}
+
+/** Undo of "Hide": shows the comment again on Instagram and puts it back in To check. */
+export async function unhideMissedForm(ctx: Ctx, request: Request, id: number): Promise<Response> {
+  const form = await request.formData();
+  const result = await unhideMissed(ctx, id, String(form.get("comment_id") ?? "").trim());
+  return redirect(`/dashboard/campaigns/${id}?${"problem" in result ? `problem=${result.problem}` : "shown=1"}#to-check`);
+}
+
+/** What the last "Hide" did, with its Undo while the comment is still hidden from this campaign. */
+async function hideNotice(ctx: Ctx, campaignId: number, url: URL): Promise<Html> {
+  if (url.searchParams.get("shown")) return html`<div class="card"><p class="ok">Shown again on Instagram, and back in To check.</p></div>`;
+  const commentId = url.searchParams.get("hidden");
+  const hidden = commentId ? await hiddenFrom(ctx, campaignId, commentId) : null;
+  if (!commentId || !hidden) return html``;
+  const who = hidden.username ? `@${hidden.username}` : "this person";
+  return html`<div class="card"><div class="row"><p class="ok" style="margin:0">Hidden on Instagram. Nothing was sent, and ${who} isn't told.</p>
+    <form method="post" action="/dashboard/campaigns/${campaignId}/unhide">
+      <input type="hidden" name="comment_id" value="${commentId}"><button class="secondary">Undo</button></form></div></div>`;
+}
+
 /** The reply to paste after "Copy reply", with the person's own tracked link. */
 async function replyNotice(ctx: Ctx, campaignId: number, url: URL): Promise<Html> {
   const id = Number(url.searchParams.get("reply"));
@@ -276,6 +320,7 @@ export async function sendRefusedForm(ctx: Ctx, request: Request, id: number): P
 async function answerNotice(ctx: Ctx, url: URL): Promise<Html> {
   const problem = url.searchParams.get("problem") as AnswerProblem | null;
   if (problem && Object.hasOwn(ANSWER_PROBLEM, problem)) return html`<div class="card notice"><p>${ANSWER_PROBLEM[problem]}</p></div>`;
+  if (problem && Object.hasOwn(HIDE_PROBLEM, problem)) return html`<div class="card notice"><p>${HIDE_PROBLEM[problem as unknown as HideProblem]}</p></div>`;
   const answered = url.searchParams.get("answered");
   const outcome = answered ? await answerOutcome(ctx, answered) : null;
   if (!outcome) return html``;
@@ -380,7 +425,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       ${waitingNotice(ctx, campaign)}
       ${postNumbers(campaign, stats, fc.dmsSent, fc.links, tz)}
 
-      <div id="to-check">${notice}${sendNotice(url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz)}</div>
+      <div id="to-check">${notice}${sendNotice(url)}${await hideNotice(ctx, campaign.id, url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz)}</div>
 
       <h2>People</h2>
       <p>${peopleLine(people)}</p>

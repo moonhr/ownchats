@@ -1,5 +1,6 @@
 import { answersShortcuts, getCampaign, onAllPosts, ownKeywords, type Campaign } from "./campaigns";
-import { logStatement, type Ctx } from "./context";
+import { log, logStatement, type Ctx } from "./context";
+import { APP_BLOCKED_REASON, explainError, explainHideError, type HideRefusal } from "./meta/client";
 import { CommentText, KeywordSet, matchesKeyword, parseKeywords } from "./match";
 import { handleComment } from "./pipeline/comments";
 import { shortcutKeywords } from "./settings";
@@ -15,6 +16,11 @@ const ANSWERABLE = ["no matching campaign", "written before the campaign started
 const NO_MATCH = ANSWERABLE[0]!;
 /** The skip reason of a comment the owner chose to leave unanswered: it leaves To check and counts nowhere. */
 export const IGNORED = "ignored on To check";
+/**
+ * The skip reason of a comment the owner hid on Instagram from To check: like IGNORED, it leaves
+ * To check and counts nowhere. Hiding never happens on its own, only on the owner's click.
+ */
+export const HIDDEN = "hidden on To check";
 /** The list and its count look at this many recent skipped comments at most. */
 const SCAN_LIMIT = 500;
 /** Too close to the end of Meta's window to be worth a click. */
@@ -279,6 +285,102 @@ export async function ignoreMissed(ctx: Ctx, campaignId: number, commentId: stri
     logStatement(ctx, { kind: "ignored", outcome: "saved", reason: IGNORED, campaignId: campaign.id, commentId: row.id, igUserId: row.from_id, username: row.from_username }),
   ]);
   return (updated?.meta.changes ?? 0) > 0;
+}
+
+export type HideProblem = `hide_${HideRefusal | "offline"}`;
+
+/** Why "Hide" (or its Undo) did nothing, in the dashboard's words. Each ends with what stayed as it was. */
+export const HIDE_PROBLEM: Record<HideProblem, string> = {
+  hide_offline: "Instagram is not connected, so nothing can be hidden. Reconnect on the setup page. Nothing changed.",
+  hide_deleted: "Instagram can't find that comment any more: it was probably deleted. Nothing changed here; Ignore takes it off the list.",
+  hide_permission:
+    "Meta refused: hiding a comment needs instagram_manage_comments in your Meta login configuration. Add it, then reconnect on the setup page. Nothing changed.",
+  hide_limit: "Meta's rate limit or an outage refused it. Nothing changed: try again in a few minutes.",
+  hide_token: "Instagram's token expired or was revoked: reconnect on the setup page, then try again. Nothing changed.",
+  hide_blocked: `${APP_BLOCKED_REASON}. Nothing changed.`,
+  hide_refused: "Meta refused it; the activity log has Meta's reason. Nothing changed.",
+};
+
+/** A refused hide in the activity log's words, beside Meta's own. Never "will retry": nothing retries a button. */
+const HIDE_LOGGED: Record<HideRefusal, string> = {
+  deleted: "comment not found, probably deleted",
+  permission: "instagram_manage_comments missing from the Meta login configuration",
+  limit: "Meta rate limit or outage",
+  token: "token expired or revoked: reconnect Instagram on /setup",
+  blocked: APP_BLOCKED_REASON,
+  refused: "Meta refused",
+};
+
+const CANDIDATE = "SELECT id, text, from_id, from_username, commented_at, reason, campaign_id, media_id FROM comments";
+
+/**
+ * "Hide" under To check: hides the comment on Instagram, for everyone but its writer, who
+ * isn't told. Only once Meta agrees does the comment leave To check, under HIDDEN, which no
+ * list or count looks for. Nothing is sent and nobody is counted. The log entry keeps the
+ * comment's skip reason before, for Undo. Works with the campaign off.
+ */
+export async function hideMissed(ctx: Ctx, campaignId: number, commentId: string): Promise<{ problem: HideProblem | "gone" } | { ok: true }> {
+  const campaign = await getCampaign(ctx.db, campaignId);
+  if (!campaign) return { problem: "gone" };
+  const row = await ctx.db
+    .prepare(`${CANDIDATE} WHERE id = ? AND status = 'skipped' AND answered_by_hand_at IS NULL AND reason IN (${ANSWERABLE.map(() => "?").join(", ")})`)
+    .bind(commentId, ...ANSWERABLE)
+    .first<Candidate>();
+  if (!row) return { problem: "gone" };
+  if (row.reason === NO_MATCH ? !onItsPosts(row, campaign) : row.campaign_id !== campaign.id) return { problem: "gone" };
+  if (!ctx.meta) return { problem: "hide_offline" };
+  const entry = { kind: "hidden", campaignId: campaign.id, commentId: row.id, igUserId: row.from_id, username: row.from_username } as const;
+  try {
+    await ctx.meta.hideComment(row.id, true);
+  } catch (err) {
+    const refusal = explainHideError(err);
+    await log(ctx, { ...entry, outcome: "failed", reason: `could not hide: ${HIDE_LOGGED[refusal]}`, detail: explainError(err).detail });
+    return { problem: `hide_${refusal}` };
+  }
+  await ctx.db.batch([
+    ctx.db
+      .prepare(`UPDATE comments SET reason = ?1 WHERE id = ?2 AND status = 'skipped' AND reason IN (SELECT value FROM json_each(?3))`)
+      .bind(HIDDEN, row.id, JSON.stringify(ANSWERABLE)),
+    logStatement(ctx, { ...entry, outcome: "saved", reason: HIDDEN, detail: row.reason }),
+  ]);
+  return { ok: true };
+}
+
+/** Whether this comment is hidden from this campaign's To check, so its Undo can be offered. */
+export async function hiddenFrom(ctx: Ctx, campaignId: number, commentId: string): Promise<{ username: string | null; before: string } | null> {
+  const row = await ctx.db
+    .prepare(
+      `SELECT c.from_username AS username, a.detail AS before FROM comments c
+       JOIN activity a ON a.comment_id = c.id AND a.kind = 'hidden' AND a.outcome = 'saved' AND a.campaign_id = ?1
+       WHERE c.id = ?2 AND c.status = 'skipped' AND c.reason = ?3
+       ORDER BY a.at DESC, a.id DESC LIMIT 1`,
+    )
+    .bind(campaignId, commentId, HIDDEN)
+    .first<{ username: string | null; before: string | null }>();
+  return row?.before && ANSWERABLE.includes(row.before) ? { username: row.username, before: row.before } : null;
+}
+
+/**
+ * Undo of "Hide": shows the comment again on Instagram, then puts it back in To check under
+ * the skip reason it had before. "gone" when there is nothing to undo.
+ */
+export async function unhideMissed(ctx: Ctx, campaignId: number, commentId: string): Promise<{ problem: HideProblem | "gone" } | { ok: true }> {
+  const hidden = await hiddenFrom(ctx, campaignId, commentId);
+  if (!hidden) return { problem: "gone" };
+  if (!ctx.meta) return { problem: "hide_offline" };
+  const entry = { kind: "unhidden", campaignId, commentId, username: hidden.username } as const;
+  try {
+    await ctx.meta.hideComment(commentId, false);
+  } catch (err) {
+    const refusal = explainHideError(err);
+    await log(ctx, { ...entry, outcome: "failed", reason: `could not show again: ${HIDE_LOGGED[refusal]}`, detail: explainError(err).detail });
+    return { problem: `hide_${refusal}` };
+  }
+  await ctx.db.batch([
+    ctx.db.prepare("UPDATE comments SET reason = ?1 WHERE id = ?2 AND status = 'skipped' AND reason = ?3").bind(hidden.before, commentId, HIDDEN),
+    logStatement(ctx, { ...entry, outcome: "saved", reason: "shown again, back in To check" }),
+  ]);
+  return { ok: true };
 }
 
 /** The outcome of an answer, read back from the comment, in the dashboard's words. */
