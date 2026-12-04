@@ -151,7 +151,22 @@ function outcome(line: CommentLine, campaign: Campaign, names: Map<number, strin
 function commentText(line: CommentLine): Html {
   if (!line.text && line.reason === "person deleted") return html`<span class="muted">(deleted on request)</span>`;
   const text = line.text.length > 280 ? `${line.text.slice(0, 280)}...` : line.text;
-  return html`${line.parent_id ? html`<span class="muted small">reply: </span>` : ""}${text}`;
+  const links = viewLinks(line.permalink, line.id);
+  return html`${line.parent_id ? html`<span class="muted small">reply: </span>` : ""}${text}${links ? html`<br><span class="small">${links}</span>` : ""}`;
+}
+
+/** The writer's @name, linked to their Instagram profile in a new tab; `unknown` when the username isn't known. */
+function writerLink(username: string | null, unknown: string): Html | string {
+  const profile = profileUrl(username);
+  return profile ? html`<a href="${profile}" target="_blank" rel="noopener noreferrer">@${username}</a>` : unknown;
+}
+
+/** View post and View comment, in a new tab, each after a space; nothing when the post's permalink is missing or doesn't parse. */
+function viewLinks(permalink: string | null, commentId: string): Html | string {
+  const links = postLinks(permalink, commentId);
+  return links
+    ? html` <a href="${links.post}" target="_blank" rel="noopener noreferrer">View post</a> <a href="${links.comment}" target="_blank" rel="noopener noreferrer">View comment</a>`
+    : "";
 }
 
 function whyMissed(m: MissedComment, campaign: Campaign): string {
@@ -187,14 +202,10 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, 
       const who = m.fromUsername ? `@${m.fromUsername}` : "this person";
       const here = missed.filter((o) => o.fromId === m.fromId).length;
       const ask = `Send this campaign's DM to ${who}?`;
-      const profile = profileUrl(m.fromUsername);
-      const links = postLinks(m.permalink, m.id);
       return html`<div class="card">
-        <p style="margin:0"><b>${profile ? html`<a href="${profile}" target="_blank" rel="noopener noreferrer">@${m.fromUsername}</a>` : "Someone"}</b> <span class="muted small">${fmtTime(m.commentedAt, tz)}, ${timeLeft(m.left)}</span></p>
+        <p style="margin:0"><b>${writerLink(m.fromUsername, "Someone")}</b> <span class="muted small">${fmtTime(m.commentedAt, tz)}, ${timeLeft(m.left)}</span></p>
         <p style="margin:4px 0;overflow-wrap:anywhere">${m.text.length > 280 ? `${m.text.slice(0, 280)}...` : m.text}</p>
-        <p class="muted small" style="margin:0">${whyMissed(m, campaign)}${links
-          ? html` <a href="${links.post}" target="_blank" rel="noopener noreferrer">View post</a> <a href="${links.comment}" target="_blank" rel="noopener noreferrer">View comment</a>`
-          : ""}</p>
+        <p class="muted small" style="margin:0">${whyMissed(m, campaign)}${viewLinks(m.permalink, m.id)}</p>
         <div class="row" style="margin-top:8px">
           ${campaign.active
             ? html`<form method="post" action="${action}" data-ask="${ask}" onsubmit="return confirm(this.dataset.ask)">
@@ -584,7 +595,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         ? html`<p class="muted">${show === "all" ? "No comments yet." : "None."}</p>`
         : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th>What happened</th></tr></thead><tbody>
             ${comments.map(
-              (line) => html`<tr><td>${line.from_username ? `@${line.from_username}` : ""}<br><span class="muted small">${fmtTime(line.commented_at, tz)}</span></td>
+              (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small">${fmtTime(line.commented_at, tz)}</span></td>
                 <td style="overflow-wrap:anywhere">${commentText(line)}</td>
                 <td>${outcome(line, campaign, names)}</td></tr>`,
             )}</tbody></table>`}

@@ -320,6 +320,8 @@ export interface CommentLine {
   comment_by_hand: number;
   /** OwnChats sent the first DM, and the owner answered the rest in Instagram. */
   conversation_by_hand: number;
+  /** The post's stored Instagram address, for the View post and View comment links. */
+  permalink: string | null;
 }
 
 export type CommentFilter = "all" | "answered" | "skipped" | "failed";
@@ -347,9 +349,10 @@ export async function listCampaignComments(
     .prepare(
       `SELECT c.id, c.text, c.from_username, c.commented_at, c.status, c.reason, c.campaign_id, c.parent_id,
          v.state, l.id IS NOT NULL AS has_email, c.answered_by_hand_at IS NOT NULL AS comment_by_hand,
-         v.answered_by_hand_at IS NOT NULL AS conversation_by_hand
+         v.answered_by_hand_at IS NOT NULL AS conversation_by_hand, m.permalink
        FROM comments c
        LEFT JOIN conversations v ON v.comment_id = c.id AND v.campaign_id = c.campaign_id
+       LEFT JOIN media_stats m ON m.media_id = c.media_id
        LEFT JOIN leads l ON l.campaign_id = v.campaign_id AND l.ig_user_id = v.ig_user_id
        WHERE ${where.join(" AND ")} ORDER BY c.commented_at DESC, c.id DESC LIMIT ?${binds.length}`,
     )
