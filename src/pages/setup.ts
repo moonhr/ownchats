@@ -173,6 +173,7 @@ export async function setupPage(ctx: Ctx, url: URL, message = ""): Promise<Respo
   `;
   return page("Set up OwnChats", body, {
     nav: "setup",
+    apps: ctx.env.APP_SWITCHER,
     head: waitingForTest ? html`<meta http-equiv="refresh" content="10">` : undefined,
   });
 }

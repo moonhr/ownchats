@@ -48,6 +48,14 @@ header.top nav a:hover{color:var(--fg);background:var(--line)}header.top nav a[a
 header.top .end{margin-left:auto;display:flex;gap:2px;align-items:center}header.top .end form{margin:0}
 header.top .end button{background:transparent;border:0;color:var(--muted);padding:4px 10px;font-size:14px}header.top .end button:hover{color:var(--fg)}
 header.top .end nav a{font-size:14px}
+.apps{position:relative;flex:none}.apps>summary{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 8px 0 4px;margin-left:-4px;border-radius:8px;list-style:none;cursor:pointer;font-size:18px;font-weight:700;color:var(--fg);white-space:nowrap}
+.apps>summary::-webkit-details-marker{display:none}.apps>summary:hover,.apps[open]>summary{background:var(--line)}
+.apps .am{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;border-radius:6px;background:var(--line);color:var(--muted);font-size:13px;font-weight:700}.apps .am.on{background:var(--accent);color:var(--card)}
+.apps svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.apps[open] .chev{transform:rotate(180deg)}.apps .tick{stroke:var(--accent);margin-left:auto}
+.apps .menu{position:absolute;left:0;top:calc(100% + 4px);z-index:6;width:280px;max-width:calc(100vw - 24px);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 8px 24px rgb(0 0 0/.12)}
+.apps .menu a{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--fg);text-decoration:none}.apps .menu a:hover,.apps .menu a[aria-current]{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.apps .al{display:flex;flex-direction:column;line-height:1.3}.apps .al b{font-size:15px;font-weight:600}.apps .al small{font-size:13px;color:var(--muted)}
+@media (max-width:600px){.apps .an,.apps .chev{display:none}.apps>summary{min-width:44px;min-height:44px;justify-content:center;padding:0;margin:0}}
 a{color:var(--accent)}h1{font-size:26px;margin:8px 0 16px}h2{font-size:20px;margin:28px 0 8px}h3{font-size:17px;margin:0 0 6px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
 .muted{color:var(--muted)}.small{font-size:14px}
@@ -84,6 +92,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}table.figures{m
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px}.stats div{border:1px solid var(--line);border-radius:8px;padding:8px}.stats b{display:block;font-size:22px}
 `;
 
+// Escape or a press outside closes the app switcher.
+const APPS_SCRIPT = `const shutApps=k=>document.querySelectorAll('details.apps[open]').forEach(d=>{if(!k||!d.contains(k))d.open=false});document.addEventListener('click',e=>shutApps(e.target));addEventListener('keydown',e=>{if(e.key==='Escape')shutApps(null)});`;
+
 const COPY_SCRIPT = `document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;navigator.clipboard.writeText(b.getAttribute('data-copy')).then(()=>{const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)})});`;
 
 /** A section of the signed-in pages; the header marks the one being shown. */
@@ -107,18 +118,70 @@ function navLink(section: Section, href: string, label: string, current: Section
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#009A8B"/><stop offset="1" stop-color="#007B6E"/></linearGradient></defs><rect width="120" height="120" rx="27" fill="url(#g)"/><circle cx="49" cy="53" r="23" fill="none" stroke="#fff" stroke-width="10"/><circle cx="71" cy="67" r="23" fill="none" stroke="#fff" stroke-width="10"/></svg>`;
 const FAVICON = raw(`<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}">`);
 
-export function page(title: string, body: Html, opts: { nav?: Section; head?: Html } = {}): Response {
+/** One line of the app switcher; `current` is this copy, which links home. */
+export interface AppLink {
+  mark: string;
+  name: string;
+  line: string;
+  href: string;
+  current: boolean;
+}
+
+/**
+ * The owner's apps from APP_SWITCHER (env.ts), or null when it is missing or not valid, so a
+ * mistake there shows the plain name rather than a broken menu.
+ */
+export function parseApps(value: unknown): AppLink[] | null {
+  let list = value;
+  if (typeof list === "string") {
+    if (!list.trim()) return null;
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list) || list.length < 2) return null;
+  const apps: AppLink[] = [];
+  for (const a of list) {
+    if (!a || typeof a !== "object") return null;
+    const { mark, name, line, href, current } = a as Record<string, unknown>;
+    if (typeof mark !== "string" || !mark.trim() || mark.length > 2) return null;
+    if (typeof name !== "string" || !name.trim() || typeof line !== "string") return null;
+    const isCurrent = current === true;
+    if (!isCurrent && (typeof href !== "string" || !/^https:\/\/[^\s"]+$/.test(href))) return null;
+    apps.push({ mark, name, line, href: isCurrent ? "/" : (href as string), current: isCurrent });
+  }
+  return apps.filter((a) => a.current).length === 1 ? apps : null;
+}
+
+const CHEV = raw(`<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"></path></svg>`);
+const TICK = raw(`<svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 5"></path></svg>`);
+
+/** The name top left: with apps, it opens the switcher (the mark alone on a phone); without, it links home. */
+export function brand(apps: AppLink[] | null): Html {
+  if (!apps) return html`<a class="brand" href="/" title="Home">OwnChats</a>`;
+  const here = apps.find((a) => a.current)!;
+  return html`<details class="apps"><summary aria-label="${here.name}: switch app" title="Switch app"><span class="am on">${here.mark}</span><span class="an">${here.name}</span>${CHEV}</summary><div class="menu">${apps.map((a) =>
+    a.current
+      ? html`<a href="/" aria-current="page"><span class="am on">${a.mark}</span><span class="al"><b>${a.name}</b><small>${a.line}</small></span>${TICK}</a>`
+      : html`<a href="${a.href}"><span class="am">${a.mark}</span><span class="al"><b>${a.name}</b><small>${a.line}</small></span></a>`,
+  )}</div></details>`;
+}
+
+export function page(title: string, body: Html, opts: { nav?: Section; head?: Html; apps?: unknown } = {}): Response {
   const current = opts.nav;
+  const apps = current ? parseApps(opts.apps) : null;
   // Home is "/", which sends the owner to the dashboard, or to setup while nothing is connected.
   const nav = current
-    ? html`<header class="top"><a class="brand" href="/" title="Home">OwnChats</a>
+    ? html`<header class="top">${brand(apps)}
         <nav aria-label="Main">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav>
         <div class="end"><nav aria-label="Account">${navLink("setup", "/setup", "Setup", current)}</nav>
         <form method="post" action="/logout"><button>Sign out</button></form></div></header>`
     : "";
   const doc = html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">${FAVICON}<title>${title}</title><style>${raw(STYLE)}</style>${opts.head ?? ""}</head>
-<body>${nav}<main>${body}</main><script>${raw(COPY_SCRIPT)}</script></body></html>`;
+<body>${nav}<main>${body}</main><script>${raw(COPY_SCRIPT)}${apps ? raw(APPS_SCRIPT) : ""}</script></body></html>`;
   return new Response(doc.value, {
     headers: {
       "content-type": "text/html; charset=utf-8",
