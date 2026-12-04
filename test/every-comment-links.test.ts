@@ -15,6 +15,7 @@ const setPermalink = (permalink: string | null) =>
     .run();
 
 const NEW_TAB = `target="_blank" rel="noopener noreferrer"`;
+const arrow = (href: string) => `<a href="${href}" ${NEW_TAB} title="View comment on Instagram" aria-label="View comment on Instagram">↗</a>`;
 
 /** One comment from `from` on a campaign, and the campaign's Every comment table under `show`. */
 async function everyComment(text: string, from: { id: string; username?: string }, show = "all") {
@@ -30,13 +31,14 @@ async function everyComment(text: string, from: { id: string; username?: string 
 }
 
 describe("links in Every comment", () => {
-  it("links an answered comment's writer, post and comment, in a new tab", async () => {
+  it("links an answered comment's writer and the comment, in a new tab, with no post link on the row", async () => {
     await setPermalink("https://www.instagram.com/reel/XyZ987/");
     const { c, table } = await everyComment("agents", FAN, "answered");
     expect(table).toContain("answered");
     expect(table).toContain(`<a href="https://www.instagram.com/invented_fan/" ${NEW_TAB}>@invented_fan</a>`);
-    expect(table).toContain(`<a href="https://www.instagram.com/reel/XyZ987/" ${NEW_TAB}>View post</a>`);
-    expect(table).toContain(`<a href="https://www.instagram.com/p/XyZ987/c/${c.id}/" ${NEW_TAB}>View comment</a>`);
+    expect(table).toContain(arrow(`https://www.instagram.com/p/XyZ987/c/${c.id}/`));
+    expect(table).not.toContain("View post");
+    expect(table).not.toContain("https://www.instagram.com/reel/XyZ987/\"");
   });
 
   it("links a skipped comment the same way", async () => {
@@ -44,10 +46,10 @@ describe("links in Every comment", () => {
     const { c, table } = await everyComment("what a nice video", FAN, "skipped");
     expect(table).toContain("skipped");
     expect(table).toContain(`>@invented_fan</a>`);
-    expect(table).toContain(`<a href="https://www.instagram.com/p/Abc_12-3/c/${c.id}/" ${NEW_TAB}>View comment</a>`);
+    expect(table).toContain(arrow(`https://www.instagram.com/p/Abc_12-3/c/${c.id}/`));
   });
 
-  it("shows no profile link when the username is unknown, and still links the post", async () => {
+  it("shows no profile link when the username is unknown, and still links the comment", async () => {
     await setPermalink("https://www.instagram.com/p/Abc_12-3/");
     const { c, table } = await everyComment("what a nice video", { id: "900000000000009" });
     expect(table).not.toMatch(/href="https:\/\/www\.instagram\.com\/[^"]*\/" target="_blank" rel="noopener noreferrer">@/);
@@ -55,19 +57,18 @@ describe("links in Every comment", () => {
     expect(table).toContain(`/p/Abc_12-3/c/${c.id}/`);
   });
 
-  it("shows neither post link when the permalink is missing", async () => {
+  it("shows no comment link when the permalink is missing", async () => {
     await setPermalink(null);
     const { table } = await everyComment("what a nice video", FAN);
     expect(table).toContain(">@invented_fan</a>");
     expect(table).toContain("what a nice video");
-    expect(table).not.toContain("View post");
-    expect(table).not.toContain("View comment");
+    expect(table).not.toContain("↗");
   });
 
-  it("shows neither post link when the permalink isn't a post address", async () => {
+  it("shows no comment link when the permalink isn't a post address", async () => {
     await setPermalink("https://www.instagram.com/stories/someone/1/");
     const { table } = await everyComment("what a nice video", FAN);
-    expect(table).not.toContain("View post");
+    expect(table).not.toContain("↗");
   });
 
   it("encodes and escapes an odd username", async () => {
