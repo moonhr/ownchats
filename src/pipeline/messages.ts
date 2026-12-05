@@ -31,6 +31,7 @@ import { explainError, MetaError, sendWithFallback, type OutMessage } from "../m
 import { noteOwnAccounts } from "../own";
 import { messagePlan, nextTry, retryLog } from "../retry";
 import { shortcutKeywords } from "../settings";
+import { askSignup, signupCheck, WINDOW_MARGIN } from "../signupcheck";
 import { backgroundAllowed, paused } from "../throttle";
 import { DAY, HOUR, MESSAGING_WINDOW, MINUTE } from "../time";
 import { claimConversation, getConversation, openConversation, releaseClaim, type Conversation } from "./conversations";
@@ -596,25 +597,40 @@ async function emailAskWaiting(ctx: Ctx, conversation: Conversation): Promise<bo
 /**
  * The person opened their link for the first time: the optional email ask, if
  * their conversation was waiting for that. Once per conversation, and only inside
- * the 24-hour window their tap or message opened; later, nothing is sent.
+ * the 24-hour window their tap or message opened; later, nothing is sent. With the
+ * signup check on and a code on the link they opened, it waits for the Cron instead
+ * (sendWaitingAsks).
  */
 export async function askAfterOpen(ctx: Ctx, conversationId: number): Promise<void> {
   if (!ctx.meta) return;
+  if (await holdAsk(ctx, conversationId)) return;
   // Taken out of awaiting_open first, so a second link opened at the same moment can't ask twice.
+  // One whose ask is waiting is the Cron's.
   const conversation = await ctx.db
-    .prepare("UPDATE conversations SET state = 'done' WHERE id = ? AND state = 'awaiting_open' RETURNING *")
+    .prepare("UPDATE conversations SET state = 'done' WHERE id = ? AND state = 'awaiting_open' AND signup_ask_at IS NULL RETURNING *")
     .bind(conversationId)
     .first<Conversation>();
   if (!conversation) return;
   const campaign = await getCampaign(ctx.db, conversation.campaign_id);
-  if (!campaign || !campaign.active || campaign.emailMode !== "optional" || !campaign.optionalPrompt) return;
+  if (!campaign || !asksAfterOpen(campaign)) return;
+  await askNow(ctx, conversation, campaign, "");
+}
+
+const asksAfterOpen = (c: Campaign): boolean => c.active && c.emailMode === "optional" && !!c.optionalPrompt;
+
+/**
+ * The ask itself, for a conversation just taken out of awaiting_open. `after` ends the
+ * log's reason. Returns whether this person was asked (or offered their known email),
+ * sent now or waiting on a retry.
+ */
+async function askNow(ctx: Ctx, conversation: Conversation, campaign: Campaign, after: string): Promise<boolean> {
   if (await emailAskWaiting(ctx, conversation)) {
     // Waiting on the same email as the ask already in their thread.
     await ctx.db.batch([
       ctx.db.prepare("UPDATE conversations SET state = 'optional_email' WHERE id = ?").bind(conversation.id),
       logStatement(ctx, { kind: "message", outcome: "skipped", reason: "email ask already waiting from another campaign", campaignId: campaign.id, igUserId: conversation.ig_user_id, username: conversation.username }),
     ]);
-    return;
+    return false;
   }
   if (await knownEmail(ctx, conversation.ig_user_id)) {
     // They gave their email on an earlier campaign: asking for it again reads as a
@@ -622,13 +638,146 @@ export async function askAfterOpen(ctx: Ctx, conversationId: number): Promise<vo
     // would follow, so nothing is offered: they are already on the list.
     if (!webhookConfig(ctx)) {
       await log(ctx, { kind: "message", outcome: "skipped", reason: "email already known, no lead webhook to send it", campaignId: campaign.id, igUserId: conversation.ig_user_id, username: conversation.username });
-      return;
+      return false;
     }
     const offer = knownEmailOffer(campaign, person(conversation), knownEmailTexts(ctx.settings));
-    await send(ctx, conversation, campaign, offer, "optional_email", "email it to the known email, offered", "message");
+    await send(ctx, conversation, campaign, offer, "optional_email", `email it to the known email, offered${after}`, "message");
+    return true;
+  }
+  await send(ctx, conversation, campaign, emailAsk(campaign, person(conversation)), "optional_email", `email ask after the first open${after}`, "message");
+  return true;
+}
+
+/**
+ * With the signup check on: leaves the email ask for the Cron, the set wait after
+ * this open, sooner if the wait would cross the end of the 24-hour window. Only for a
+ * conversation whose link just got a code (signupRef). Returns whether it waits.
+ */
+async function holdAsk(ctx: Ctx, conversationId: number): Promise<boolean> {
+  const config = signupCheck(ctx);
+  if (!config) return false;
+  const held = await ctx.db
+    .prepare(
+      `UPDATE conversations SET signup_opened_at = ?1, signup_ask_at = MIN(?1 + ?2, last_inbound_at + ?3)
+       WHERE id = ?4 AND state = 'awaiting_open' AND signup_ref IS NOT NULL AND signup_ask_at IS NULL AND last_inbound_at + ?3 > ?1 RETURNING id`,
+    )
+    .bind(ctx.now(), config.waitMs, MESSAGING_WINDOW - WINDOW_MARGIN, conversationId)
+    .first();
+  return held !== null;
+}
+
+type SignupRow = Conversation & { signup_ref: string | null; signup_opened_at: number | null };
+
+/** D1 queries a run must still have to take on a waiting ask, or the check after one: an ask takes about 8, and the rest of the run keeps its room. */
+const SIGNUP_ASK_ROOM = 20;
+const SIGNUP_RECHECK_ROOM = 6;
+/** The one check after an ask comes this long after the open, and no sooner than this after the ask. */
+const SIGNUP_RECHECK_AFTER_OPEN = HOUR;
+const SIGNUP_RECHECK_AFTER_ASK = 10 * MINUTE;
+
+const minutes = (ms: number): string => `${Math.max(0, Math.round(ms / MINUTE))} min`;
+
+/**
+ * Called by the Cron: the email asks whose wait is over, at most `limit`. Each is
+ * taken first, so two runs can't send it twice, and one this run has no room for
+ * stays taken for a later run. While Meta has paused the app they wait, as retries do.
+ */
+export async function sendWaitingAsks(ctx: Ctx, limit: number): Promise<void> {
+  // Never switched on: nothing can be waiting, so nothing is read.
+  if (!ctx.meta || !ctx.settings.signup_check_since || paused(ctx.load, ctx.now())) return;
+  // Each takes two requests: the check and the DM.
+  const room = () => ctx.budget.left >= 2 && ctx.budget.queriesLeft >= SIGNUP_ASK_ROOM;
+  if (!room()) return;
+  const now = ctx.now();
+  const { results } = await ctx.db
+    .prepare(
+      `UPDATE conversations SET signup_ask_at = ?1
+       WHERE id IN (SELECT id FROM conversations WHERE signup_ask_at IS NOT NULL AND signup_ask_at <= ?2 ORDER BY signup_ask_at LIMIT ?3)
+       RETURNING *`,
+    )
+    .bind(now + CHECK_LOCK, now, limit)
+    .all<SignupRow>();
+  for (const row of results) {
+    if (!room()) break;
+    await sendWaitingAsk(ctx, row);
+  }
+}
+
+/**
+ * One waiting ask: not sent to someone who signed up on the page their link led to,
+ * and otherwise sent as it would have been at the open. A check with no clear answer
+ * counts as not signed up. With the check switched off since, it is sent unchecked.
+ */
+async function sendWaitingAsk(ctx: Ctx, row: SignupRow): Promise<void> {
+  const campaign = await getCampaign(ctx.db, row.campaign_id);
+  if (row.state !== "awaiting_open" || !campaign || !asksAfterOpen(campaign)) {
+    // Nothing to ask any more.
+    await ctx.db.prepare("UPDATE conversations SET signup_ask_at = NULL, state = CASE WHEN state = 'awaiting_open' THEN 'done' ELSE state END WHERE id = ?").bind(row.id).run();
     return;
   }
-  await send(ctx, conversation, campaign, emailAsk(campaign, person(conversation)), "optional_email", "email ask after the first open", "message");
+  const who = { campaignId: campaign.id, igUserId: row.ig_user_id, username: row.username };
+  const opened = row.signup_opened_at ?? ctx.now();
+  const inWindow = ctx.now() <= (row.last_inbound_at ?? 0) + MESSAGING_WINDOW;
+  const config = signupCheck(ctx);
+  const answer = config && row.signup_ref && inWindow ? await askSignup(ctx, config, row.signup_ref) : null;
+  // Taken out of awaiting_open only now, so a run cut off during the check leaves the ask for a later one.
+  const conversation = await ctx.db
+    .prepare("UPDATE conversations SET state = 'done', signup_ask_at = NULL WHERE id = ? AND state = 'awaiting_open' RETURNING *")
+    .bind(row.id)
+    .first<Conversation>();
+  if (!conversation) return;
+  if (answer?.signedUp) {
+    const when = answer.at === null ? `, found ${minutes(ctx.now() - opened)} after the open` : ` ${minutes(answer.at - opened)} after the open`;
+    // Neither a failure nor an email of ours: the signup is the page's.
+    await log(ctx, { kind: "signup_check", outcome: "skipped", reason: `no email ask: signed up on the page${when}`, ...who });
+    return;
+  }
+  if (answer?.problem) await log(ctx, { kind: "signup_check", outcome: "skipped", reason: `no answer (${answer.problem}), so the email ask goes out`, ...who });
+  const after = !answer ? "" : answer.problem ? ", signup check unanswered" : `, no page signup ${minutes(ctx.now() - opened)} after it`;
+  if (!(await askNow(ctx, conversation, campaign, after)) || !answer) return;
+  // Only if the ask went out or waits on a retry.
+  await ctx.db
+    .prepare("UPDATE conversations SET signup_recheck_at = ? WHERE id = ? AND (state = 'optional_email' OR pending_message IS NOT NULL)")
+    .bind(Math.max(opened + SIGNUP_RECHECK_AFTER_OPEN, ctx.now() + SIGNUP_RECHECK_AFTER_ASK), conversation.id)
+    .run();
+}
+
+/**
+ * Called by the Cron: about an hour after the open, checks once more whether someone
+ * who was asked signed up on the page after all, to tune the wait by. Records only.
+ */
+export async function recheckSignups(ctx: Ctx, limit: number): Promise<void> {
+  const room = () => ctx.budget.left >= 1 && ctx.budget.queriesLeft >= SIGNUP_RECHECK_ROOM;
+  if (!ctx.settings.signup_check_since || !room()) return;
+  const now = ctx.now();
+  const { results } = await ctx.db
+    .prepare(
+      `UPDATE conversations SET signup_recheck_at = ?1
+       WHERE id IN (SELECT id FROM conversations WHERE signup_recheck_at IS NOT NULL AND signup_recheck_at <= ?2 ORDER BY signup_recheck_at LIMIT ?3)
+       RETURNING *`,
+    )
+    .bind(now + CHECK_LOCK, now, limit)
+    .all<SignupRow>();
+  const config = signupCheck(ctx);
+  for (const row of results) {
+    if (!room()) break;
+    const answer = config && row.signup_ref ? await askSignup(ctx, config, row.signup_ref) : null;
+    const clear = ctx.db.prepare("UPDATE conversations SET signup_recheck_at = NULL WHERE id = ?").bind(row.id);
+    if (!answer) {
+      await clear.run();
+      continue;
+    }
+    const opened = row.signup_opened_at ?? ctx.now();
+    const reason = answer.signedUp
+      ? `asked, then signed up on the page${answer.at === null ? `, found ${minutes(ctx.now() - opened)}` : ` ${minutes(answer.at - opened)}`} after the open`
+      : answer.problem
+        ? `asked, later check got no answer (${answer.problem})`
+        : `asked, no page signup ${minutes(ctx.now() - opened)} after the open`;
+    await ctx.db.batch([
+      clear,
+      logStatement(ctx, { kind: "signup_check", outcome: answer.signedUp || !answer.problem ? "received" : "skipped", reason, campaignId: row.campaign_id, igUserId: row.ig_user_id, username: row.username }),
+    ]);
+  }
 }
 
 async function dmKeyword(ctx: Ctx, campaign: Campaign, ev: InboundEvent): Promise<void> {

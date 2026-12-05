@@ -1,5 +1,6 @@
 import { trackingBase } from "../clicks";
 import type { Ctx } from "../context";
+import { signupCheck } from "../signupcheck";
 import { webhookConfig } from "../leadwebhook";
 import { html, page } from "./html";
 
@@ -25,6 +26,7 @@ export function privacyPage(ctx: Ctx): Response {
   const emailTool = webhookConfig(ctx) !== null;
   const clicks = trackingBase(ctx) !== null;
   const gate = !!s.follow_gate_since;
+  const signups = clicks && signupCheck(ctx) !== null;
   return page(
     "Privacy policy",
     html`<h1>Privacy policy</h1>
@@ -39,7 +41,7 @@ export function privacyPage(ctx: Ctx): Response {
         <li>When you message the account or tap a button in its messages: the same id and what you sent, used only to answer you.</li>
         <li>If you choose to give your email address in a message: the address, the wording of the question you answered, and the time.</li>
         ${gate ? html`<li>When you tap a button in its messages or message the account: whether you follow the account at that moment and, if you don't, again 2 and 7 days later.</li>` : ""}
-        ${clicks ? html`<li>When you open a link from its messages: the time you first opened it. The link names nobody; it is one of a kind for each message.</li>` : ""}
+        ${clicks ? html`<li>When you open a link from its messages: the time you first opened it. The link names nobody; it is one of a kind for each message.${signups ? ` The page it leads to may be given a random code, so that if you sign up with your email there, this service isn't left asking you for it again: for that, it asks ${handle}'s own system whether the code signed up.` : ""}</li>` : ""}
       </ul>
       <h2>How it is used</h2>
       <p>To reply to your comment, send you what you asked for, and, if you gave your email, to send you what the question said you would receive. Nothing is sold. Data is processed by Meta (Instagram) and stored by Cloudflare, which hosts the service.${emailTool

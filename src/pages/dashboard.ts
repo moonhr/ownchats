@@ -71,6 +71,7 @@ export function newCampaignDefaults(settings: Settings, flow: StartFlow): Campai
 import { log, type Ctx } from "../context";
 import { GATE_DEFAULTS, GATE_LIMITS, GATE_PERCENTS, gateConfig, gateResults, type GateArmResults, type GateResults } from "../gate";
 import { trackingBase } from "../clicks";
+import { SIGNUP_TIMEOUT, SIGNUP_WAIT, signupCheck, signupWait } from "../signupcheck";
 import { randomToken, sha256Hex } from "../crypto";
 import { leadsCsv, listLeads } from "../export";
 import { ALERT_NAME, HEARTBEAT_EVERY, openAlerts, sendTestAlert } from "../alerts";
@@ -758,6 +759,7 @@ export const KIND_LABEL: Record<string, string> = {
   api: "API",
   follow: "Follow check",
   follow_later: "Follow check, later",
+  signup_check: "Signup check",
   token: "Token",
   alert: "Alert",
   by_hand: "By hand",
@@ -895,6 +897,8 @@ const SAVED_NOTE = {
   "export-off": "Turned off",
   webhook: "Saved",
   "webhook-off": "Turned off",
+  "signup-check": "Saved",
+  "signup-check-off": "Turned off",
   alerts: "Saved",
   "alerts-off": "Turned off",
   "api-token-off": "Revoked",
@@ -1190,7 +1194,7 @@ function likesCard(s: Settings, savedMark: Html): Html {
   </div>`;
 }
 
-export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWriteToken?: string; webhookError?: string; testId?: string | null; alertError?: string; alertTestId?: string | null; accountsError?: string; accountsTyped?: string; saved?: string | null } = {}): Promise<Response> {
+export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWriteToken?: string; webhookError?: string; signupError?: string; testId?: string | null; alertError?: string; alertTestId?: string | null; accountsError?: string; accountsTyped?: string; saved?: string | null } = {}): Promise<Response> {
   const s = ctx.settings;
   const exportUrl = s.export_key ? `${s.base_url}/export/leads.csv?key=${s.export_key}` : "";
   const campaigns = await listCampaigns(ctx.db);
@@ -1258,6 +1262,7 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
           Links already sent keep working either way.</p>
         <form method="post" action="/dashboard/settings/clicks" class="row"><button class="secondary" name="do" value="${clicksOn ? "off" : "on"}">${clicksOn ? "Stop counting clicks" : "Count clicks"}</button>${savedNote(fresh.saved, "clicks")}</form>
       </div>
+      ${signupCheckCard(ctx, { error: fresh.signupError, saved: fresh.saved })}
       ${ownDevicesCard(ctx, savedNote(fresh.saved, "own-device", "own-device-off"))}
       ${ownAccountsCard(s, savedNote(fresh.saved, "own-accounts"), fresh.accountsError, fresh.accountsTyped)}
       ${timeZoneCard(s.time_zone, savedNote(fresh.saved, "time-zone"))}
@@ -1304,6 +1309,50 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
       </div>`,
     { nav: "settings", apps: ctx.env.APP_SWITCHER },
   );
+}
+
+function signupCheckCard(ctx: Ctx, notes: { error?: string; saved?: string | null }): Html {
+  const s = ctx.settings;
+  const url = s.signup_check_url;
+  const missing = !url
+    ? ""
+    : !signupCheck(ctx)
+      ? html`It is doing nothing: it has no signing secret. Set one under <a href="#webhook">Lead webhook</a>.`
+      : !trackingBase(ctx)
+        ? html`It is doing nothing: <a href="#clicks">link clicks</a> aren't counted.`
+        : "";
+  return html`<div class="card" id="signup-check">
+    <h3>Signup check</h3>
+    <p>For a link that leads to a page where people can also leave their email. The optional email ask waits after the first open, and isn't sent to someone who signed up on that page.
+      Optional, and off while the address is empty. Your page and a service of yours have to do their part: <a href="${WEBHOOK_DOCS}#signup-check" rel="noopener noreferrer" target="_blank">docs/lead-webhook.md</a>.</p>
+    ${notes.error ? html`<div class="card errors"><p>${notes.error}</p></div>` : ""}
+    ${missing ? html`<div class="card notice"><p>${missing}</p></div>` : ""}
+    <form method="post" action="/dashboard/settings/signup-check">
+      <label for="signup_url">Check address</label><input id="signup_url" name="url" type="url" value="${url ?? ""}" placeholder="https://">
+      <label for="signup_wait">Wait before asking, in minutes</label><input id="signup_wait" name="wait" type="number" min="${SIGNUP_WAIT.min}" max="${SIGNUP_WAIT.max}" value="${String(signupWait(s.signup_check_wait))}">
+      <p class="hint">Requests are signed with the lead webhook's secret. While this is on, a link opened by someone due an email ask gets a random code added to it as <code>oc_ref</code>, on every link of campaigns with "link plus optional email". It names nobody.
+        It covers people whose DM started after you switched it on. If the address doesn't answer clearly within ${String(SIGNUP_TIMEOUT / 1000)} seconds, the ask goes out.</p>
+      <p class="row"><button name="do" value="save">Save</button>${url ? html`<button class="danger" name="do" value="off">Turn off</button>` : ""}${savedNote(notes.saved, "signup-check", "signup-check-off")}</p>
+    </form>
+  </div>`;
+}
+
+/** Checks the signup check's form. Returns the values to save, or the problem in words. */
+function signupCheckFromForm(ctx: Ctx, form: FormData): { url: string; wait: string } | { error: string } {
+  const url = String(form.get("url") ?? "").trim();
+  const typed = String(form.get("wait") ?? "").trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { error: "Enter the full check address, starting with https://" };
+  }
+  if (parsed.protocol !== "https:") return { error: "The check address must start with https://" };
+  if (url.length > 500) return { error: "That address is too long." };
+  const wait = Number(typed || SIGNUP_WAIT.default);
+  if (!Number.isInteger(wait) || wait < SIGNUP_WAIT.min || wait > SIGNUP_WAIT.max) return { error: `The wait is a whole number of minutes, from ${SIGNUP_WAIT.min} to ${SIGNUP_WAIT.max}.` };
+  if (!ctx.env.LEAD_WEBHOOK_SECRET && !ctx.settings.lead_webhook_secret) return { error: "Set the lead webhook's signing secret first: the check is signed with it." };
+  return { url, wait: String(wait) };
 }
 
 /** Checks the webhook form. Returns the values to save, or the problem in words. */
@@ -1367,6 +1416,19 @@ export async function settingsAction(ctx: Ctx, request: Request, what: string): 
     if ("error" in values) return settingsPage(ctx, { webhookError: values.error });
     await saveSettings(ctx.db, pw, { lead_webhook_url: values.url, lead_webhook_secret: values.secret });
     return saved("webhook", "webhook");
+  }
+  if (what === "signup-check") {
+    if (action === "off") {
+      // signup_check_since stays, so the Cron still sends the asks that are waiting.
+      await deleteSettings(ctx.db, ["signup_check_url", "signup_check_wait"]);
+      return saved("signup-check-off", "signup-check");
+    }
+    const values = signupCheckFromForm(ctx, form);
+    if ("error" in values) return settingsPage(ctx, { signupError: values.error });
+    // Switched on from off: who it covers counts from now.
+    const since = ctx.settings.signup_check_url ? {} : { signup_check_since: String(ctx.now()) };
+    await saveSettings(ctx.db, pw, { signup_check_url: values.url, signup_check_wait: values.wait, ...since });
+    return saved("signup-check", "signup-check");
   }
   if (what === "test-lead") {
     const checked = await checkTestLead(ctx, {

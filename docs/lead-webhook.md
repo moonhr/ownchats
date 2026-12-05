@@ -159,6 +159,46 @@ export default {
 
 Zapier and Make can receive the webhook too, but checking the signature there takes extra steps. Without the check, anyone who learns the URL can post fake leads to it.
 
+## Signup check
+
+Optional, and off until you set it up under **Settings, Signup check**. It is for a link that leads to a page of yours with its own email box, so that someone who signs up there isn't asked for their email again in the DM. It works on campaigns with "link plus optional email", with click counting on.
+
+Three things have to happen:
+
+1. When a person who is due the email ask opens their link, OwnChats adds `oc_ref=<code>` to the address it sends them on to. The code is random, 16 to 64 characters of `A-Z a-z 0-9 _ -` (`^[A-Za-z0-9_-]{16,64}$`), one per conversation, and names nobody. It is added to every link of that campaign they open.
+2. Your page keeps the code for the visit and sends it along with a signup, and your service stores it with that signup. Drop a missing or malformed value rather than refuse the signup, keep the code only as long as you need it (a few hours is plenty), and keep it out of analytics and logs.
+3. OwnChats waits (10 minutes after the first open unless you set another wait, from 1 to 60), then asks your check address:
+
+```http
+POST <your check address>
+Content-Type: application/json
+User-Agent: OwnChats-Webhook/1
+X-OwnChats-Event: signup.check
+X-OwnChats-Delivery: 5d0f2a9c-7b1e-4c3a-8f62-1e9d4b7a2c05
+X-OwnChats-Timestamp: 1762524804
+X-OwnChats-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>", keyed with the secret>
+
+{"event":"signup.check","ref":"q7Vn2Lr9XcK4mTbE8sYwP1aZ"}
+```
+
+It is signed with the lead webhook's secret, in the same headers, so check it as in [Checking the signature](#checking-the-signature). Answer `200` with one of:
+
+```json
+{ "signed_up": true, "signed_up_at": "2026-11-07T14:12:03.000Z" }
+```
+
+```json
+{ "signed_up": false }
+```
+
+Answer `true` only for a signup you actually took with that code. Put nothing about the person in the answer: OwnChats needs only these fields. Refuse a bad signature with `401` and a bad body with `400`.
+
+- `signed_up: true`: no email ask, and no offer to send the guide to an email they gave before. The activity log notes how long after the open they signed up (`signed_up_at`).
+- Anything else, including no answer within 3 seconds, another status, a redirect or a body OwnChats can't read: the ask goes out as usual. There are no retries.
+- Someone who was asked is checked once more about an hour after the first open. That answer is only logged, to help you choose the wait.
+
+The ask never goes out past Meta's 24-hour window: a wait that would cross its end is cut short. It covers people whose DM started after you switched the check on; switched off while asks are waiting, they are sent without a check.
+
 ## Replies and retries
 
 - **2xx**: delivered.

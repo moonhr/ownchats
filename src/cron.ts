@@ -5,7 +5,7 @@ import { handleComment, pendingCommentIds, QUERIES_PER_COMMENT } from "./pipelin
 import { listCampaigns, type Campaign } from "./campaigns";
 import { deliverDue, KEEP_DELIVERIES } from "./leadwebhook";
 import { attachNextPosts } from "./nextpost";
-import { measureFollows, recheckGated, retryPendingMessages } from "./pipeline/messages";
+import { measureFollows, recheckGated, recheckSignups, retryPendingMessages, sendWaitingAsks } from "./pipeline/messages";
 import { pollComments } from "./pipeline/poll";
 import { saveSettings } from "./settings";
 import { DAY } from "./time";
@@ -19,6 +19,10 @@ const MESSAGE_RETRIES_PER_RUN = 10;
 const GATE_RECHECKS_PER_RUN = 3;
 const GATE_MEASURES_PER_RUN = 3;
 
+/** Email asks that waited for a signup on the page, sent in one run at most, and the later checks that only record. */
+const SIGNUP_ASKS_PER_RUN = 5;
+const SIGNUP_RECHECKS_PER_RUN = 3;
+
 /** Activity older than this is deleted. Leads are kept until you delete them. */
 const KEEP_ACTIVITY = 90 * DAY;
 /** Comment ids are kept past Meta's 7-day window, so polling never handles one twice. */
@@ -27,9 +31,10 @@ const KEEP_COMMENTS = 30 * DAY;
 /**
  * Runs every minute: attach campaigns waiting for the next post, retry the private
  * replies and the messages after a tap that wait, poll for missed comments, check
- * again those the follow gate asked to follow, read Instagram's numbers that are due
- * (posts and the account's days), send what the lead webhook has waiting, make the
- * follow gate's later checks, and once a day, upkeep. It starts with the owner's alerts
+ * again those the follow gate asked to follow, send the email asks that waited for a
+ * signup on the page, read Instagram's numbers that are due (posts and the account's
+ * days), send what the lead webhook has waiting, make the signup check's and the follow
+ * gate's later checks, and once a day, upkeep. It starts with the owner's alerts
  * (alerts.ts), checked every 5 minutes. Sends go first; the reads are held back while
  * Meta's rate limit is near (throttle.ts).
  *
@@ -99,6 +104,13 @@ async function answerComments(ctx: Ctx): Promise<(() => Promise<void>) | null> {
 
 async function readAndUpkeep(ctx: Ctx, campaigns: Campaign[], postTimesNow: PostTimes[]): Promise<void> {
   let times = postTimesNow;
+  // A send, so before the reads; after the heartbeat, so a slow check address never holds it up.
+  try {
+    await sendWaitingAsks(ctx, SIGNUP_ASKS_PER_RUN);
+  } catch (err) {
+    // The rest of the run goes on.
+    console.error("waiting email asks", err);
+  }
   if (await refreshPostList(ctx)) times = await postTimes(ctx);
   await refreshMediaStats(ctx, campaigns, times);
   await refreshAccountStats(ctx);
@@ -111,8 +123,9 @@ async function readAndUpkeep(ctx: Ctx, campaigns: Campaign[], postTimesNow: Post
     await checkSubscription(ctx);
     await cleanup(ctx);
   }
-  // Last: it only records, so everything else goes first.
+  // Last: these only record, so everything else goes first.
   await measureFollows(ctx, GATE_MEASURES_PER_RUN);
+  await recheckSignups(ctx, SIGNUP_RECHECKS_PER_RUN);
 }
 
 export async function cleanup(ctx: Ctx): Promise<void> {

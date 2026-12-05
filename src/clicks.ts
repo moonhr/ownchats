@@ -4,11 +4,14 @@ import { randomToken } from "./crypto";
 import { isOwnDevice, ownDeviceCookie } from "./owndevice";
 import type { OutMessage } from "./meta/client";
 import { html, page } from "./pages/html";
+import { signupRef, withSignupRef } from "./signupcheck";
 
 /**
  * Click counting. Each campaign link goes out as <OwnChats address>/go/<id>, with
  * one random id per conversation and link, and the Worker answers with a 302 to
  * the real link. The id is all the URL carries: no username, name or email.
+ * With the signup check on (signupcheck.ts), the real link can also get a random
+ * code, which names nobody either.
  */
 
 /**
@@ -120,6 +123,7 @@ export async function followLink(ctx: Ctx, request: Request, id: string): Promis
   const counts = person && !own;
   const now = ctx.now();
   let row: { url: string } | null;
+  let ref: string | null = null;
   if (counts) {
     const clicked = await ctx.db
       .prepare("UPDATE tracked_links SET first_clicked_at = COALESCE(first_clicked_at, ?) WHERE id = ? RETURNING url, conversation_id, link_index, first_clicked_at")
@@ -135,6 +139,13 @@ export async function followLink(ctx: Ctx, request: Request, id: string): Promis
         .bind(now, `first click on link ${clicked.link_index + 1}`, clicked.conversation_id)
         .run();
       opened = clicked.conversation_id;
+    }
+    if (clicked && clicked.conversation_id !== null) {
+      // The person's link never fails over the code: without one, the email ask simply doesn't wait.
+      ref = await signupRef(ctx, clicked.conversation_id).catch((e) => {
+        console.error("signup check code", e);
+        return null;
+      });
     }
     row = clicked;
   } else {
@@ -154,7 +165,7 @@ export async function followLink(ctx: Ctx, request: Request, id: string): Promis
   if (!row) return { response: linkGone(), opened };
   const response = new Response(null, {
     status: 302,
-    headers: { location: row.url, "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" },
+    headers: { location: ref ? withSignupRef(row.url, ref) : row.url, "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" },
   });
   // Each tap from a marked browser keeps it marked.
   if (own) response.headers.set("set-cookie", ownDeviceCookie(ctx.settings.own_device_token!));
