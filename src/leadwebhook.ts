@@ -160,6 +160,19 @@ function inWords(ms: number): string {
   return ms === MINUTE ? "1 minute" : `${ms / MINUTE} minutes`;
 }
 
+/** The headers of a signed request: a lead event, or the signup check (signupcheck.ts). */
+export async function signedHeaders(secret: string, event: string, id: string, body: string, now: number): Promise<Record<string, string>> {
+  const timestamp = String(Math.floor(now / 1000));
+  return {
+    "content-type": "application/json",
+    "user-agent": "OwnChats-Webhook/1",
+    "x-ownchats-event": event,
+    "x-ownchats-delivery": id,
+    "x-ownchats-timestamp": timestamp,
+    "x-ownchats-signature": await signature(secret, timestamp, body),
+  };
+}
+
 /** Where and what one attempt sends. */
 interface Target {
   url: string;
@@ -172,19 +185,7 @@ async function leadTarget(ctx: Ctx, row: DeliveryRow, now: number): Promise<Targ
   const config = webhookConfig(ctx);
   if (!config) return null;
   const body = eventBody(row, now);
-  const timestamp = String(Math.floor(now / 1000));
-  return {
-    url: config.url,
-    body,
-    headers: {
-      "content-type": "application/json",
-      "user-agent": "OwnChats-Webhook/1",
-      "x-ownchats-event": row.event,
-      "x-ownchats-delivery": row.id,
-      "x-ownchats-timestamp": timestamp,
-      "x-ownchats-signature": await signature(config.secret, timestamp, body),
-    },
-  };
+  return { url: config.url, body, headers: await signedHeaders(config.secret, row.event, row.id, body, now) };
 }
 
 /** An alert: shaped for the alert URL's receiver (alertmessage.ts), or null once the URL was turned off. */

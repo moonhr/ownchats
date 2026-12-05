@@ -44,7 +44,7 @@ export interface Received {
  */
 export class FakeReceiver {
   received: Received[] = [];
-  replies: Array<number | "timeout" | "offline"> = [];
+  replies: Array<number | "timeout" | "offline" | { status: number; body: string }> = [];
   constructor(private readonly now: () => number) {}
   fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const req = new Request(input, init);
@@ -53,6 +53,7 @@ export class FakeReceiver {
     const next = this.replies.shift() ?? 200;
     if (next === "timeout") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     if (next === "offline") throw new TypeError("Network connection lost.");
+    if (typeof next === "object") return new Response(next.body, { status: next.status });
     return new Response(next >= 200 && next < 300 ? "ok" : `refused with ${next}`, { status: next });
   };
   /** The parsed bodies, in order. */
