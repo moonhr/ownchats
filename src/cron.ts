@@ -124,8 +124,8 @@ async function readAndUpkeep(ctx: Ctx, campaigns: Campaign[], postTimesNow: Post
     await cleanup(ctx);
   }
   // Last: these only record, so everything else goes first.
-  await recheckSignups(ctx, SIGNUP_RECHECKS_PER_RUN);
   await measureFollows(ctx, GATE_MEASURES_PER_RUN);
+  await recheckSignups(ctx, SIGNUP_RECHECKS_PER_RUN);
 }
 
 export async function cleanup(ctx: Ctx): Promise<void> {
