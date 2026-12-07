@@ -258,8 +258,8 @@ On 2026-11-07, from a second account with no role on the app that didn't follow 
 On 2026-11-29, on the author's iPhone:
 
 - Opening the secret link from Settings, Your own devices, inside Instagram's browser marked it. A campaign link tapped there a few minutes later led to the real page and was logged as not counted. That link had been opened before, so a first open from a marked browser sending no email ask is covered by the tests and has not been seen live.
+- The mark still held 2 and a half days later, and again on 2026-12-07, 8 days after marking: a campaign link tapped there was logged as not counted.
 
 Not proven yet:
 
-- **How long Instagram's browser keeps the own-device mark.** It has not been checked a day or more later. A tap on a campaign link that logs the skipped line shows it still holds.
 - **The token's "Never" expiry over months.** OwnChats checks the token daily and warns on `/setup` and the dashboard.
