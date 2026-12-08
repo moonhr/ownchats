@@ -9,7 +9,8 @@ import { checkTestLead, getDelivery, sendTestLead, webhookConfig } from "./leadw
 import { campaignFromRequest, checkCaption, waitingWithVideoId, type NewCampaignRequest } from "./newcampaign";
 import { attachmentOf, campaignWarnings } from "./readiness";
 import { listAccountDays, listPosts, readMediaStats, type MediaStats } from "./insights";
-import { checkNewPostsNow, type CheckRefusal } from "./nextpost";
+import { attachNamedPost, checkNewPostsNow, type CheckRefusal, type NamedAttachRefusal } from "./nextpost";
+import type { Media } from "./meta/client";
 import { shortcutKeywords } from "./settings";
 import { saveMetaLoad } from "./throttle";
 import { campaignCounts, campaignTotals, listActivity } from "./stats";
@@ -293,6 +294,78 @@ async function editFromApi(ctx: Ctx, id: number, body: Record<string, unknown>):
   return json({ campaign: campaignJson((await getCampaign(ctx.db, id))!, !!webhookConfig(ctx)) });
 }
 
+const ATTACH_MESSAGE: Record<NamedAttachRefusal, string> = {
+  not_waiting: "This campaign doesn't wait for the next post: it is attached to a post already, or set to every post. Nothing changed.",
+  campaign_off: "This campaign is off, so it wasn't attached. Turn it on in the dashboard, then send this again.",
+  post_too_old: "That post went up before this campaign started waiting for the next post, so it can't be the post it waits for. Nothing changed.",
+  post_taken: "Another campaign already has that post. Nothing changed.",
+  post_not_found: "That post isn't among the account's latest posts, even after reading them from Instagram just now. Check the post's id.",
+  too_soon: "That post isn't in the post list read last, and the list was read less than a minute ago. Send this again after next_read_at.",
+  rate_limited: "That post isn't in the post list read last, and Instagram's rate limit is near or reached, so the list wasn't read. Send this again in a few minutes.",
+  not_connected: "Instagram is not connected, so the post list can't be read.",
+  meta_error: "That post isn't in the post list read last, and Instagram refused to list the posts. Send this again in a minute.",
+};
+
+/**
+ * POST /api/campaigns/<id> with `media_id`: attach a campaign that waits for the next post to
+ * the post the caller names (nextpost.ts, attachNamedPost), for a tool that knows which post is
+ * which without the caption saying so. Its own request: sent with any other field, it is refused.
+ * Answers 200 when the campaign is on that post (`already` when it was before this call), and 409
+ * with a `reason` when not, never a silent false. No commenter data: only how many earlier
+ * comments went back to be answered by the next Cron run.
+ */
+async function attachFromApi(ctx: Ctx, id: number, body: Record<string, unknown>): Promise<Response> {
+  const c = await getCampaign(ctx.db, id);
+  if (!c) return json({ error: "No campaign with that id." }, 404);
+  const others = Object.keys(body).filter((k) => k !== "media_id");
+  if (others.length) return json({ error: `Send \`media_id\` on its own; change ${others.map((k) => `\`${k}\``).join(", ")} in a separate request.` }, 422);
+  const mediaId = body.media_id;
+  if (typeof mediaId !== "string" || !/^\d{1,30}$/.test(mediaId)) return json({ error: "Send `media_id` as the post's Instagram id, a string of digits." }, 422);
+
+  const r = await attachNamedPost(ctx, c, mediaId);
+  if (r.check) {
+    await saveMetaLoad(ctx.db, ctx.env.ADMIN_PASSWORD, ctx.load);
+    // What the read attached by caption, this campaign included when it went to the named post.
+    for (const a of r.check.attached) {
+      await log(ctx, { kind: "api", outcome: "saved", reason: `Campaign attached to its post by POST /api/campaigns/${id} reading the post list, ${a.queued} earlier comment(s) queued for the next run`, campaignId: a.campaign.id });
+    }
+  }
+  const postFields = (p: Media | null) => ({ permalink: p?.permalink || null, posted_at: p?.timestamp ? iso(p.timestamp) : null });
+  if (r.attached) {
+    const byRead = !!r.check?.attached.some((a) => a.campaign.id === id);
+    if (!r.already && !byRead) {
+      await log(ctx, { kind: "api", outcome: "saved", reason: `Campaign attached to post ${mediaId} by POST /api/campaigns/${id}, ${r.queued} earlier comment(s) queued for the next run`, campaignId: id });
+    }
+    return json({
+      attached: true,
+      already: r.already,
+      campaign_id: id,
+      media_id: mediaId,
+      queued: r.queued,
+      ...postFields(r.post),
+      message: r.already ? "The campaign was already on that post. Nothing changed." : `Campaign attached to the post. ${r.queued} earlier comment(s) go out with the next Cron run, within a minute.`,
+    });
+  }
+  const current = r.campaign;
+  return json(
+    {
+      attached: false,
+      reason: r.reason,
+      message: ATTACH_MESSAGE[r.reason],
+      campaign_id: id,
+      media_id: mediaId,
+      ...postFields(r.post),
+      waiting_since: current.nextPostAfter !== null ? iso(current.nextPostAfter) : null,
+      campaign_media_id: current.mediaId,
+      campaign_active: current.active,
+      held_by_campaign_id: r.holder?.id ?? null,
+      next_read_at: r.check ? iso(r.check.nextReadAt) : null,
+      problem: r.check?.problem ?? null,
+    },
+    409,
+  );
+}
+
 async function handleWrite(ctx: Ctx, request: Request, path: string): Promise<Response> {
   const editId = /^\/api\/campaigns\/(\d+)$/.exec(path)?.[1];
   if (path !== "/api/campaigns" && path !== "/api/campaigns/check" && path !== "/api/test-lead" && path !== "/api/posts/check" && !editId) {
@@ -308,6 +381,7 @@ async function handleWrite(ctx: Ctx, request: Request, path: string): Promise<Re
   if (typeof body === "string") return json({ error: body }, 400);
 
   if (path === "/api/test-lead") return testLead(ctx, body);
+  if (editId && body.media_id !== undefined) return attachFromApi(ctx, Number(editId), body);
   if (editId) return editFromApi(ctx, Number(editId), body);
 
   if (path === "/api/campaigns/check") {
@@ -371,6 +445,7 @@ export async function handleApi(ctx: Ctx, request: Request, url: URL): Promise<R
         "GET /api/health": "for a watcher outside OwnChats: ok, the owner alerts open now (key, name, title, message saying what to do, since) and checked_at, when the Cron last checked for them; with no alert URL set it checks on each call instead",
         "POST /api/campaigns": "write token: create a campaign that waits for the next post, from its caption (dry_run: true saves nothing)",
         "POST /api/campaigns/<id>": "write token: change an existing campaign's name, link (the first link's address, keeping its button label and any other links; DMs sent from then on carry it, links already sent are left alone), link_title (what the first link leads to), keywords, video_id or Trial Reel marks, and nothing else; send name, link and link_title as strings, keywords as the whole list, or add_keywords to add spellings to it, trial as true or false, and trial_of as the video id a trial copies (empty for none)",
+        "POST /api/campaigns/<id> with media_id": "write token: attach a campaign that waits for the next post to the post you name (media_id, a string of digits, sent on its own), whatever its caption says; reads the post list once if the post isn't in it yet (at most once a minute). 200 { attached: true, already, media_id, queued } (queued: earlier comments the next Cron run answers), or 409 { attached: false, reason, message }, reason one of not_waiting, campaign_off, post_too_old, post_taken (held_by_campaign_id), post_not_found, too_soon (retry after next_read_at), rate_limited, not_connected, meta_error",
         "POST /api/campaigns/check": "either token: whether a caption would attach a campaign with these keywords (or campaign_id), and what else it would touch",
         "POST /api/posts/check": "write token: look for a new post now, past the 10-minute cache, at most one read a minute: attaches campaigns waiting for the next post (their earlier comments are answered by the next Cron run) and lists the last 2 days' posts in GET /api/posts (read token) at once; says whether it read (read, reason: too_soon, rate_limited, not_connected or meta_error), what it attached and what still waits, and next_read_at",
         "POST /api/test-lead": "write token: send a lead marked as a test to the lead webhook, as Settings does (email, optional name and campaign_id), and see what the receiver answered",

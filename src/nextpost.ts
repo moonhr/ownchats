@@ -1,4 +1,4 @@
-import { listCampaigns, matchComment, postLabel, type Campaign } from "./campaigns";
+import { getCampaign, listCampaigns, matchComment, postLabel, type Campaign } from "./campaigns";
 import type { Ctx } from "./context";
 import { listedStatement } from "./insights";
 import { captionAsksFor } from "./match";
@@ -85,6 +85,65 @@ export async function attachUntakenPost(ctx: Ctx, mediaId: string, campaignId: n
   const campaign = untaken?.waiting.find((c) => c.id === campaignId);
   if (!untaken || !campaign) return false;
   return (await attach(ctx, campaign, untaken.post)) !== null;
+}
+
+/** Why POST /api/campaigns/<id> with `media_id` didn't attach: the campaign's state, the post's, or why the post list couldn't be read. */
+export type NamedAttachRefusal = "not_waiting" | "campaign_off" | "post_too_old" | "post_taken" | "post_not_found" | CheckRefusal;
+
+export type NamedAttachResult =
+  | { attached: true; already: boolean; post: Media | null; queued: number; check: CheckResult | null }
+  | { attached: false; reason: NamedAttachRefusal; campaign: Campaign; post: Media | null; holder: Campaign | null; check: CheckResult | null };
+
+/**
+ * A tool names the post a waiting campaign is for (the owner pressed "I posted" on that
+ * video), so the caption doesn't have to ask for its keyword. The same guarantees as the
+ * dashboard's attach on a flagged post (attachUntakenPost): the campaign is on and waits,
+ * the post went up after the wait began, and no other campaign has it; then the Cron's own
+ * attach, so the comments already on the post that the campaign answers get their DM.
+ *
+ * A post not in the list read last (a Reel up a minute ago) has the list read again through
+ * checkNewPostsNow, so its once-a-minute limit and Meta's load hold; that read also attaches
+ * other waiting campaigns by their caption, as the Cron would have a minute later. A post
+ * the owner dismissed as not for a campaign can still be named: the caller says it is.
+ */
+export async function attachNamedPost(ctx: Ctx, campaign: Campaign, mediaId: string): Promise<NamedAttachResult> {
+  const cached = (): Media[] => (ctx.settings.media_cache ? (JSON.parse(ctx.settings.media_cache) as Media[]) : []);
+  if (campaign.mediaId === mediaId && campaign.nextPostAfter === null) {
+    return { attached: true, already: true, post: cached().find((m) => m.id === mediaId) ?? null, queued: 0, check: null };
+  }
+  const refuse = (reason: NamedAttachRefusal, post: Media | null = null, holder: Campaign | null = null, check: CheckResult | null = null, c = campaign): NamedAttachResult => ({
+    attached: false,
+    reason,
+    campaign: c,
+    post,
+    holder,
+    check,
+  });
+  if (campaign.nextPostAfter === null) return refuse("not_waiting");
+  if (!campaign.active) return refuse("campaign_off");
+
+  let post = cached().find((m) => m.id === mediaId);
+  let check: CheckResult | null = null;
+  if (!post) {
+    check = await checkNewPostsNow(ctx);
+    const mine = check.attached.find((a) => a.campaign.id === campaign.id);
+    // The read attached it by its caption: to this post, which is what was asked, or to another one.
+    if (mine?.post.id === mediaId) return { attached: true, already: false, post: mine.post, queued: mine.queued, check };
+    if (mine) return refuse("not_waiting", null, null, check, (await getCampaign(ctx.db, campaign.id)) ?? campaign);
+    post = cached().find((m) => m.id === mediaId);
+    if (!post) return refuse(check.read ? "post_not_found" : check.reason ?? "post_not_found", null, null, check);
+  }
+  if (!(post.timestamp > campaign.nextPostAfter)) return refuse("post_too_old", post, null, check);
+  const holder = (await listCampaigns(ctx.db)).find((c) => c.mediaId === mediaId && c.id !== campaign.id);
+  if (holder) return refuse("post_taken", post, holder, check);
+
+  const queued = await attach(ctx, campaign, post);
+  if (queued === null) return refuse("not_waiting", post, null, check, (await getCampaign(ctx.db, campaign.id)) ?? campaign);
+  if (dismissedPosts(ctx).includes(mediaId)) {
+    ctx.settings.untaken_dismissed = JSON.stringify(dismissedPosts(ctx).filter((id) => id !== mediaId));
+    await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { untaken_dismissed: ctx.settings.untaken_dismissed });
+  }
+  return { attached: true, already: false, post, queued, check };
 }
 
 /**
