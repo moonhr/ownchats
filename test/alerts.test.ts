@@ -604,8 +604,8 @@ describe("heartbeat", () => {
   const fails = () => w.receiver.received.filter((r) => r.url === `${HEARTBEAT}/fail`);
 
   /** D1 as on 2026-11-24 from 6:05 PM: the settings load, then the reads that matter are refused. */
-  function refusing(ctx: Ctx, refused: (sql: string) => boolean): Ctx {
-    const no = () => Promise.reject(new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit."));
+  function refusing(ctx: Ctx, refused: (sql: string) => boolean, message = "D1_ERROR: Your account has exceeded D1's free tier daily row read limit."): Ctx {
+    const no = () => Promise.reject(new Error(message));
     const blocked = new WeakSet<object>();
     const db = new Proxy(ctx.db, {
       get(target, prop) {
@@ -635,28 +635,75 @@ describe("heartbeat", () => {
       w.clock.advance(MINUTE);
     }
     expect(pings()).toHaveLength(0);
-    // At 0, 10, 20 and 30 minutes: four in 31 runs, not one a minute.
-    expect(fails()).toHaveLength(4);
+    // At 1, 11, 21 minutes (the first failed run waits for a second): three in 31 runs, not one a minute.
+    expect(fails()).toHaveLength(3);
     expect(fails()[0]!.headers["user-agent"]).toBe("OwnChats-Heartbeat/1");
     expect(fails()[0]!.body).toContain("OwnChats' Cron failed before answering the comments waiting: Error: D1_ERROR");
 
     // D1 answers again: the next run is a success ping, at once.
     await w.cron();
     expect(pings()).toHaveLength(1);
-    expect(fails()).toHaveLength(4);
+    expect(fails()).toHaveLength(3);
+  });
+
+  /** The read of the campaigns, refused with D1's answer at 4:40 AM on 2026-12-08. */
+  const internalError = (ctx: Ctx): Ctx => refusing(ctx, (sql) => sql.includes("FROM campaigns"), "D1_ERROR: internal error; reference = invented0000");
+  const failedAt = async () => (await env.DB.prepare("SELECT value FROM settings WHERE key = 'heartbeat_failed_at'").first<{ value: string }>())?.value ?? null;
+
+  it("stays quiet when one run fails on its own and the next works", async () => {
+    await save({ heartbeat_url: HEARTBEAT });
+    await w.campaign();
+    await expect(runCron(internalError(await w.ctx()))).rejects.toThrow("internal error");
+    expect(fails()).toHaveLength(0);
+    w.clock.advance(MINUTE);
+    await w.cron();
+    expect(pings()).toHaveLength(1);
+    expect(fails()).toHaveLength(0);
+    expect(await failedAt()).toBeNull();
+
+    // A failure later, alone again, is a first one too: the run that worked ended the last.
+    resetHeartbeatFail();
+    w.clock.advance(MINUTE);
+    await expect(runCron(internalError(await w.ctx()))).rejects.toThrow("internal error");
+    expect(fails()).toHaveLength(0);
+  });
+
+  it("sends /fail on the second failed run in a row, also from a fresh isolate", async () => {
+    await save({ heartbeat_url: HEARTBEAT });
+    const campaignsRefused = (sql: string) => sql.includes("FROM campaigns");
+    await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
+    expect(fails()).toHaveLength(0);
+    resetHeartbeatFail();
+    w.clock.advance(MINUTE);
+    await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
+    expect(fails()).toHaveLength(1);
+  });
+
+  it("treats failed runs more than 3 minutes apart as one-offs", async () => {
+    await save({ heartbeat_url: HEARTBEAT });
+    const campaignsRefused = (sql: string) => sql.includes("FROM campaigns");
+    await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
+    w.clock.advance(4 * MINUTE);
+    await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
+    expect(fails()).toHaveLength(0);
   });
 
   it("throttles /fail across isolates by the saved time", async () => {
     await save({ heartbeat_url: HEARTBEAT });
     const campaignsRefused = (sql: string) => sql.includes("FROM campaigns");
     await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
-    expect(fails()).toHaveLength(1);
-    // A fresh isolate remembers nothing: the time saved in D1 holds the next /fail back.
-    resetHeartbeatFail();
-    w.clock.advance(5 * MINUTE);
+    w.clock.advance(MINUTE);
     await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
     expect(fails()).toHaveLength(1);
-    w.clock.advance(5 * MINUTE);
+    // A fresh isolate each minute remembers nothing: the times saved in D1 hold the next /fail back.
+    for (let i = 0; i < 9; i++) {
+      resetHeartbeatFail();
+      w.clock.advance(MINUTE);
+      await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
+    }
+    expect(fails()).toHaveLength(1);
+    resetHeartbeatFail();
+    w.clock.advance(MINUTE);
     await expect(runCron(refusing(await w.ctx(), campaignsRefused))).rejects.toThrow("D1_ERROR");
     expect(fails()).toHaveLength(2);
     expect(pings()).toHaveLength(0);
@@ -664,6 +711,10 @@ describe("heartbeat", () => {
 
   it("sends /fail when D1 refuses everything after the settings load, writes included", async () => {
     await save({ heartbeat_url: HEARTBEAT });
+    // Nothing saves: this isolate's memory is what makes the second run count.
+    await expect(runCron(refusing(await w.ctx(), () => true))).rejects.toThrow("D1_ERROR");
+    expect(fails()).toHaveLength(0);
+    w.clock.advance(MINUTE);
     await expect(runCron(refusing(await w.ctx(), () => true))).rejects.toThrow("D1_ERROR");
     expect(fails()).toHaveLength(1);
     expect(pings()).toHaveLength(0);
