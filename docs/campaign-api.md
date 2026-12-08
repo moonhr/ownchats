@@ -85,7 +85,7 @@ Every campaign created this way is in the activity log as "API", "Campaign creat
 
 ## Change a campaign's name, link title, keywords, video id or trial mark
 
-`POST /api/campaigns/<id>` changes an existing campaign's name, its link title (the dashboard's "What the first link leads to"), its keywords, its video id and its Trial Reel mark, for example when a video's hook changes after its campaign was armed, to add the spellings people type for its keyword, or to say that its post turned out to be a trial. It needs the write token, and changes nothing else on the campaign.
+`POST /api/campaigns/<id>` changes an existing campaign's name, its link title (the dashboard's "What the first link leads to"), its keywords, its video id and its Trial Reel mark, for example when a video's hook changes after its campaign was armed, to add the spellings people type for its keyword, or to say that its post turned out to be a trial. It needs the write token, and changes nothing else on the campaign. Sent with `media_id` alone, the same address attaches a waiting campaign to a post instead (below).
 
 ```http
 POST /api/campaigns/23
@@ -142,6 +142,73 @@ The answer is `200` with the campaign as `GET /api/campaigns` shows it (`counts`
 - `401`: no write token, or the read token.
 
 Each change is in the activity log as "API", with the old and new values.
+
+## Attach a waiting campaign to a post you name
+
+Added 2026-12-08. `POST /api/campaigns/<id>` with `media_id` attaches a campaign that waits for the next post to the post you name, whatever its caption says. It is for a tool that already knows which post is which, for example because the owner pressed "I posted" on that video, so a caption edited on the phone, or one that asks for no keyword, doesn't leave the campaign waiting. It does what the dashboard's "attach" on a flagged post does, with the same checks, and needs the write token.
+
+```http
+POST /api/campaigns/41
+Authorization: Bearer <write token>
+Content-Type: application/json
+
+{ "media_id": "18000000000000030" }
+```
+
+Send `media_id` on its own, as a string of digits (the post's Instagram id, as `GET /api/posts` gives it); with any other field the request is refused, so change those in a separate request. The campaign must be on and waiting for the next post, the post must have gone up after the campaign started waiting, and no other campaign may have the post. A post you dismissed on the dashboard as not for a campaign can still be named, and comes off that list. Comments already on the post that the campaign answers go back to be answered by the next Cron run, within a minute, as when the Cron attaches.
+
+If the post isn't in the post list read last (a Reel up a minute ago), the list is read from Instagram once, under the same limits as `POST /api/posts/check`: at most one read a minute, whoever asks, and none while Meta's limit is near. That read also attaches other waiting campaigns whose caption asks for their keyword, as the Cron would.
+
+On success, `200`:
+
+```json
+{
+  "attached": true,
+  "already": false,
+  "campaign_id": 41,
+  "media_id": "18000000000000030",
+  "queued": 2,
+  "permalink": "https://www.instagram.com/reel/AbCdEf/",
+  "posted_at": "2026-12-08T12:49:02.000Z",
+  "message": "Campaign attached to the post. 2 earlier comment(s) go out with the next Cron run, within a minute."
+}
+```
+
+`queued` is the number of earlier comments sent back to be answered, never who wrote them. A campaign already on that post answers `200` with `"already": true` and `"queued": 0`, and nothing changes, so the call can be repeated safely.
+
+When it doesn't attach, `409`, and nothing changed:
+
+```json
+{
+  "attached": false,
+  "reason": "too_soon",
+  "message": "That post isn't in the post list read last, and the list was read less than a minute ago. Send this again after next_read_at.",
+  "campaign_id": 41,
+  "media_id": "18000000000000030",
+  "permalink": null,
+  "posted_at": null,
+  "waiting_since": "2026-12-08T12:30:00.000Z",
+  "campaign_media_id": null,
+  "campaign_active": true,
+  "held_by_campaign_id": null,
+  "next_read_at": "2026-12-08T12:53:10.000Z",
+  "problem": null
+}
+```
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `not_waiting` | The campaign is attached to a post already (`campaign_media_id`), or set to every post. | Nothing, or change it in the dashboard. |
+| `campaign_off` | The campaign waits but is off. | Turn it on, then send again. |
+| `post_too_old` | The post went up (`posted_at`) before the campaign started waiting (`waiting_since`). | Check the post id. |
+| `post_taken` | Another campaign has the post (`held_by_campaign_id`). | Check the post id. |
+| `post_not_found` | The post isn't among the account's latest posts, even after reading them just now. | Check the post id. |
+| `too_soon` | The post isn't in the list read last, and the list was read less than a minute ago. | Send again after `next_read_at`. |
+| `rate_limited` | The post isn't in the list read last, and Meta's limit is near or reached, so it wasn't read. | Send again in a few minutes. |
+| `meta_error` | The post isn't in the list read last, and Instagram refused the read (`problem`). | Send again in a minute. |
+| `not_connected` | Instagram isn't connected, and the post isn't in the list read last. | Reconnect Instagram. |
+
+Other refusals: `404` for no campaign with that id, `422` for a `media_id` that isn't a string of digits or that comes with other fields, `401` without the write token. Each attach is in the activity log as "API".
 
 ## Look for a new post now
 
