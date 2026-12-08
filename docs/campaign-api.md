@@ -85,7 +85,7 @@ Every campaign created this way is in the activity log as "API", "Campaign creat
 
 ## Change a campaign's name, link title, keywords, video id or trial mark
 
-`POST /api/campaigns/<id>` changes an existing campaign's name, its link title (the dashboard's "What the first link leads to"), its keywords, its video id and its Trial Reel mark, for example when a video's hook changes after its campaign was armed, to add the spellings people type for its keyword, or to say that its post turned out to be a trial. It needs the write token, and changes nothing else on the campaign.
+`POST /api/campaigns/<id>` changes an existing campaign's name, its link title (the dashboard's "What the first link leads to"), its keywords, its video id and its Trial Reel mark, for example when a video's hook changes after its campaign was armed, to add the spellings people type for its keyword, or to say that its post turned out to be a trial. It needs the write token, and changes nothing else on the campaign. Sent with `media_id` alone, the same address attaches a waiting campaign to a post instead (below).
 
 ```http
 POST /api/campaigns/23

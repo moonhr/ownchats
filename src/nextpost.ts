@@ -109,6 +109,7 @@ export type NamedAttachResult =
 export async function attachNamedPost(ctx: Ctx, campaign: Campaign, mediaId: string): Promise<NamedAttachResult> {
   const cached = (): Media[] => (ctx.settings.media_cache ? (JSON.parse(ctx.settings.media_cache) as Media[]) : []);
   if (campaign.mediaId === mediaId && campaign.nextPostAfter === null) {
+    await undismiss(ctx, mediaId);
     return { attached: true, already: true, post: cached().find((m) => m.id === mediaId) ?? null, queued: 0, check: null };
   }
   const refuse = (reason: NamedAttachRefusal, post: Media | null = null, holder: Campaign | null = null, check: CheckResult | null = null, c = campaign): NamedAttachResult => ({
@@ -128,10 +129,14 @@ export async function attachNamedPost(ctx: Ctx, campaign: Campaign, mediaId: str
     check = await checkNewPostsNow(ctx);
     const mine = check.attached.find((a) => a.campaign.id === campaign.id);
     // The read attached it by its caption: to this post, which is what was asked, or to another one.
-    if (mine?.post.id === mediaId) return { attached: true, already: false, post: mine.post, queued: mine.queued, check };
+    if (mine?.post.id === mediaId) {
+      await undismiss(ctx, mediaId);
+      return { attached: true, already: false, post: mine.post, queued: mine.queued, check };
+    }
     if (mine) return refuse("not_waiting", null, null, check, (await getCampaign(ctx.db, campaign.id)) ?? campaign);
     post = cached().find((m) => m.id === mediaId);
-    if (!post) return refuse(check.read ? "post_not_found" : check.reason ?? "post_not_found", null, null, check);
+    // Not read with no reason given: the minute was claimed but the call budget held the read back, so it can be retried like too_soon.
+    if (!post) return refuse(check.read ? "post_not_found" : check.reason ?? "too_soon", null, null, check);
   }
   if (!(post.timestamp > campaign.nextPostAfter)) return refuse("post_too_old", post, null, check);
   const holder = (await listCampaigns(ctx.db)).find((c) => c.mediaId === mediaId && c.id !== campaign.id);
@@ -139,11 +144,15 @@ export async function attachNamedPost(ctx: Ctx, campaign: Campaign, mediaId: str
 
   const queued = await attach(ctx, campaign, post);
   if (queued === null) return refuse("not_waiting", post, null, check, (await getCampaign(ctx.db, campaign.id)) ?? campaign);
-  if (dismissedPosts(ctx).includes(mediaId)) {
-    ctx.settings.untaken_dismissed = JSON.stringify(dismissedPosts(ctx).filter((id) => id !== mediaId));
-    await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { untaken_dismissed: ctx.settings.untaken_dismissed });
-  }
+  await undismiss(ctx, mediaId);
   return { attached: true, already: false, post, queued, check };
+}
+
+/** Takes a post off the owner's not-for-a-campaign list once a campaign is on it. */
+async function undismiss(ctx: Ctx, mediaId: string): Promise<void> {
+  if (!dismissedPosts(ctx).includes(mediaId)) return;
+  ctx.settings.untaken_dismissed = JSON.stringify(dismissedPosts(ctx).filter((id) => id !== mediaId));
+  await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { untaken_dismissed: ctx.settings.untaken_dismissed });
 }
 
 /**

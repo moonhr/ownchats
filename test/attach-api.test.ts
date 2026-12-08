@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { getCampaign } from "../src/campaigns";
 import { MetaError, type Media } from "../src/meta/client";
+import { attachNamedPost } from "../src/nextpost";
 import { saveSettings } from "../src/settings";
 import { DAY, MINUTE } from "../src/time";
 import { BASE, FAN, setupWorld } from "./helpers";
@@ -125,6 +127,50 @@ describe("POST /api/campaigns/<id> with media_id", () => {
     expect(status).toBe(409);
     expect(body).toMatchObject({ attached: false, reason: "meta_error" });
     expect(body.problem).toContain("Service temporarily unavailable");
+  });
+
+  it("answers rate_limited when the post isn't cached and Meta's reads are paused", async () => {
+    const id = await waiting();
+    await cache([media(OLD_POST, w.clock.now() - DAY)], w.clock.now() - 5 * MINUTE);
+    await saveSettings(env.DB, env.ADMIN_PASSWORD, { meta_paused_until: String(w.clock.now() + 5 * MINUTE) });
+    w.meta.media = [media(NEW_POST, w.clock.now() - 30_000)];
+    const { status, body } = await attachTo(id, { media_id: NEW_POST });
+    expect(status).toBe(409);
+    expect(body).toMatchObject({ attached: false, reason: "rate_limited" });
+    expect(listMediaCalls()).toBe(0);
+  });
+
+  it("answers too_soon, not post_not_found, when the minute was claimed but the call budget held the read back", async () => {
+    const id = await waiting();
+    await cache([media(OLD_POST, w.clock.now() - DAY)], w.clock.now() - 5 * MINUTE);
+    w.meta.media = [media(NEW_POST, w.clock.now() - 30_000)];
+    const ctx = await w.ctx();
+    while (ctx.budget.take());
+    const r = await attachNamedPost(ctx, (await getCampaign(env.DB, id))!, NEW_POST);
+    expect(r).toMatchObject({ attached: false, reason: "too_soon" });
+    expect(listMediaCalls()).toBe(0);
+  });
+
+  it("answers not_connected when Instagram isn't connected and the post isn't cached", async () => {
+    w = await setupWorld({ connected: false });
+    const cookie = await w.signIn();
+    const res = await w.fetch("/dashboard/settings/api-write-token", { method: "POST", headers: { cookie, origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ do: "new" }) });
+    write = (await res.text()).match(/ocw_[A-Za-z0-9_-]+/)![0];
+    const id = await waiting();
+    const { status, body } = await attachTo(id, { media_id: NEW_POST });
+    expect(status).toBe(409);
+    expect(body).toMatchObject({ attached: false, reason: "not_connected" });
+    expect(w.meta.calls).toHaveLength(0);
+  });
+
+  it("takes the post off the dismissed list when the read it needed attached the campaign there by caption", async () => {
+    const id = await waiting();
+    await saveSettings(env.DB, env.ADMIN_PASSWORD, { untaken_dismissed: JSON.stringify([NEW_POST]) });
+    w.meta.media = [media(NEW_POST, w.clock.now() - MINUTE, "Comment AGENTS and I'll send it")];
+    const { status, body } = await attachTo(id, { media_id: NEW_POST });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ attached: true, already: false, media_id: NEW_POST });
+    expect(JSON.parse((await setting("untaken_dismissed"))!)).toEqual([]);
   });
 
   it("answers post_too_old for a post that went up before the wait began", async () => {
