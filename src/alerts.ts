@@ -7,7 +7,7 @@ import { WEBHOOK_FIELDS } from "./meta/graph";
 import { untakenPosts } from "./nextpost";
 import { refusedSends } from "./refused";
 import { clockTime } from "./retry";
-import { saveSettings } from "./settings";
+import { deleteSettings, saveSettings } from "./settings";
 import { currentUsage, FULL_PERCENT, paused } from "./throttle";
 import { DAY, HOUR, MINUTE, SECOND } from "./time";
 
@@ -548,6 +548,14 @@ const HEARTBEAT_TIMEOUT = 10 * SECOND;
 export const HEARTBEAT_FAIL_EVERY = HEARTBEAT_EVERY;
 /** The last /fail ping from this isolate, for when D1 can't save it either (it usually can't, when D1 is what failed). */
 let failPingedAt = 0;
+/**
+ * A failed run pings /fail only when another failed within this long before it: one run that
+ * fails on its own (D1 answered "internal error" once, at 4:40 AM on 2026-12-08) is not a stop.
+ * The Cron runs every minute, so a second failure in a row comes a minute later.
+ */
+export const HEARTBEAT_FAIL_CONFIRM = 3 * MINUTE;
+/** When this isolate saw the last failed run since one that worked, or 0. */
+let lastFailedAt = 0;
 
 /** A GET (or a POST with a short body for /fail) to the heartbeat service; returns why it failed, or "". */
 async function ping(ctx: Ctx, url: string, body?: string): Promise<string> {
@@ -599,7 +607,8 @@ export function failUrl(url: string): string {
 
 /**
  * Tells the heartbeat service that a run failed before it answered the comments waiting:
- * a POST to the URL's /fail with the error, at most every HEARTBEAT_FAIL_EVERY. Never
+ * a POST to the URL's /fail with the error, at most every HEARTBEAT_FAIL_EVERY, and only
+ * when another run failed within HEARTBEAT_FAIL_CONFIRM before it with none working since. Never
  * throws, and works when D1 doesn't: when it was last sent is kept in this isolate too.
  * A run that can't load the settings at all (index.ts) can't read the URL either, so
  * the pings simply stop, and the service alerts after its period and grace time.
@@ -607,8 +616,19 @@ export function failUrl(url: string): string {
 export async function heartbeatFailed(ctx: Ctx, err: unknown): Promise<void> {
   const url = ctx.settings.heartbeat_url;
   const now = ctx.now();
+  if (!url) return;
+  const before = Math.max(lastFailedAt, Number(ctx.settings.heartbeat_failed_at ?? 0));
+  lastFailedAt = now;
+  try {
+    await saveSettings(ctx.db, ctx.env.ADMIN_PASSWORD, { heartbeat_failed_at: String(now) });
+    ctx.settings.heartbeat_failed_at = String(now);
+  } catch {
+    // This isolate remembers it; if the next run lands elsewhere, the missing pings still alert.
+  }
+  // The first failure since a run that worked: wait for the next run. If it works, nothing is said.
+  if (!before || now - before > HEARTBEAT_FAIL_CONFIRM) return;
   const last = Math.max(failPingedAt, Number(ctx.settings.heartbeat_fail_at ?? 0));
-  if (!url || now - last < HEARTBEAT_FAIL_EVERY - 30 * SECOND) return;
+  if (now - last < HEARTBEAT_FAIL_EVERY - 30 * SECOND) return;
   failPingedAt = now;
   let target: string;
   try {
@@ -625,9 +645,25 @@ export async function heartbeatFailed(ctx: Ctx, err: unknown): Promise<void> {
   }
 }
 
-/** For tests: forgets this isolate's last /fail ping. */
+/**
+ * A run answered the comments: a failure before it was a one-off, so the next one starts a
+ * new streak. Writes only when a failure was saved, so a healthy Cron costs no query.
+ */
+export async function heartbeatWorked(ctx: Ctx): Promise<void> {
+  lastFailedAt = 0;
+  if (!ctx.settings.heartbeat_failed_at) return;
+  delete ctx.settings.heartbeat_failed_at;
+  try {
+    await deleteSettings(ctx.db, ["heartbeat_failed_at"]);
+  } catch {
+    // Left over, it only makes a failure within the next 3 minutes count as a second one.
+  }
+}
+
+/** For tests: forgets this isolate's last /fail ping and failed run. */
 export function resetHeartbeatFail(): void {
   failPingedAt = 0;
+  lastFailedAt = 0;
 }
 
 /**

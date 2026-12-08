@@ -1,4 +1,4 @@
-import { checkAlertsWhenDue, checkSubscription, heartbeat, heartbeatFailed } from "./alerts";
+import { checkAlertsWhenDue, checkSubscription, heartbeat, heartbeatFailed, heartbeatWorked } from "./alerts";
 import type { Ctx } from "./context";
 import { oldestKeptDay, POST_DAYS, postTimes, type PostTimes, refreshAccountDays, refreshAccountStats, refreshMediaStats, refreshPostList } from "./insights";
 import { handleComment, pendingCommentIds, QUERIES_PER_COMMENT } from "./pipeline/comments";
@@ -41,7 +41,8 @@ const KEEP_COMMENTS = 30 * DAY;
  * The heartbeat goes out once the comments are answered and the poll has run, so it
  * says the work got done, not that the Cron started: on 2026-11-24, with D1 refusing
  * most reads, the Cron pinged every minute while no comment was answered. A run that
- * throws before that pings the heartbeat's /fail instead (throttled), and still throws.
+ * throws before that pings the heartbeat's /fail instead (throttled), and still throws,
+ * but only when the run before it failed too: one failed run alone stays quiet.
  */
 export async function runCron(ctx: Ctx): Promise<void> {
   let rest: (() => Promise<void>) | null;
@@ -51,6 +52,7 @@ export async function runCron(ctx: Ctx): Promise<void> {
     await heartbeatFailed(ctx, err);
     throw err;
   }
+  await heartbeatWorked(ctx);
   await heartbeat(ctx);
   if (rest) await rest();
 }

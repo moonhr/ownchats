@@ -36,6 +36,7 @@ export type SettingKey =
   | "heartbeat_url"
   | "heartbeat_at"
   | "heartbeat_fail_at"
+  | "heartbeat_failed_at"
   | "heartbeat_problem"
   | "click_tracking"
   | "signup_check_url"
