@@ -358,7 +358,7 @@ describe("the order of the list", () => {
     expect(page.slice(page.indexOf('id="campaigns"'))).not.toContain("<details");
     expect(order(page)).toEqual([newer, old]);
     expect(row(page, newer)).toContain('class="u-row u-open campaign u-off"');
-    expect(row(page, newer)).toContain('<span class="u-st" title="Turned off today, at ');
+    expect(row(page, newer)).toContain('<span class="u-st" title="Turned off ');
     expect(row(page, old)).not.toContain(">Off since");
     expect(page).toContain('href="/dashboard?show=on">On <span class="u-tc">1</span></a>');
 
@@ -600,13 +600,13 @@ describe("deciding which campaigns to keep on", () => {
     await flip(id, "off");
     w.clock.advance(HOUR);
     await flip(id, "off");
-    const since = (await home()).match(/<span class="u-st" title="Turned off today, at ([^"]+)">Off since today<\/span>/)?.[1];
+    const since = (await home()).match(/<span class="u-st" title="Turned off ([^"]+)">Off since today<\/span>/)?.[1];
     expect(since).toBeDefined();
     expect(since).toBe(fmtTime(offAt, "America/Toronto"));
     expect((await env.DB.prepare("SELECT active_changed_at AS t FROM campaigns WHERE id = ?").bind(id).first<{ t: number }>())!.t).toBe(offAt);
 
     await flip(id, "on");
-    expect(await home()).not.toContain("Turned off today");
+    expect(await home()).not.toContain("Off since today");
 
     // Saving the form with the box unticked turns it off too, and records when.
     w.clock.advance(HOUR);
@@ -658,14 +658,14 @@ describe("deciding which campaigns to keep on", () => {
     expect(await own(id)).toContain('aria-label="First DMs per day, last 14 days: 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 (1 in all)"');
   });
 
-  it("draws no chart for a single day, and leaves the days before a campaign started blank", async () => {
+  it("draws no chart for a single day, and only the days since a campaign started", async () => {
     const id = await w.campaign();
     const row = await own(id);
     // A single day is a single bar, which says nothing: no chart until the second day.
     expect(row).not.toContain('class="dm-chart"');
     w.clock.advance(DAY);
     expect(await own(id)).toContain('aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"');
-    expect(await own(id)).toContain('<rect x="72" y="22" width="4" height="2" rx="1"></rect><rect x="78" y="22" width="4" height="2" rx="1" class="now"></rect>');
+    expect(await own(id)).toContain('<svg class="dm-chart" viewBox="0 0 10 24" width="10" height="24" role="img" aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"><title>First DMs per day, since it started 2 days ago: 0, 0 (0 in all)</title><rect x="0" y="22" width="4" height="2" rx="1"></rect><rect x="6" y="22" width="4" height="2" rx="1" class="now"></rect>');
   });
 });
 

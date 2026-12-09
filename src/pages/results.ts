@@ -203,7 +203,7 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, 
   return html`<div class="u-lab"><h2>To check<span> · ${missed.length}</span></h2></div>
     <details class="u-fold"><summary>What each button does</summary><p class="hint">Skipped comments this campaign can still answer. Answering sends its usual DM and public reply, once, to that one person.
       If another tool already answered a comment, Meta refuses and nothing is sent. Copy reply gives you the campaign's message, with a tracked link for that person, to paste in Instagram yourself.
-      Answered them yourself in Instagram? Mark them answered by hand. Not worth answering? Ignore it: it leaves the list and counts nowhere. Spam? Hide it: Instagram hides it for everyone but its writer, who isn't told, and it leaves the list like an ignored one. These four send nothing. When the same account left several comments, Hide all from it hides every one of them that To check lists, on any campaign, after one confirm.</p></details>
+      Answered them yourself in Instagram? Mark them answered by hand. Not worth answering? Ignore it: it leaves the list and counts nowhere. Spam? Hide it: Instagram hides it for everyone but its writer, who isn't told, and it leaves the list like an ignored one. These four send nothing. When the same account left several comments, Hide all from it hides every one of them that To check lists, on any campaign, after one confirm. Answer is the row's button; the others are behind its "···".</p></details>
     ${campaign.active ? "" : html`<p class="warn small">The campaign is off. Switch it on to answer these.</p>`}
     <ul class="u-card u-list">${missed.slice(0, MISSED_SHOWN).map((m) => {
       const who = m.fromUsername ? `@${m.fromUsername}` : "this person";
@@ -248,7 +248,7 @@ function refusedSection(campaign: Campaign, refused: RefusedSend[], tz: string):
   return html`<div class="u-lab"><h2>Waiting on a refused send<span> · ${refused.length}</span></h2></div>
     <details class="u-fold"><summary>What each button does</summary><p class="hint">Instagram refused these for a passing reason, usually its rate limit, and nothing reached the person yet.
       OwnChats tries again on its own while it can; Send tries now, once. Copy reply gives you the message, with a tracked link for that person, to paste in Instagram yourself.
-      Answered them yourself in Instagram? Mark them answered by hand. Neither sends anything.</p></details>
+      Answered them yourself in Instagram? Mark them answered by hand. Neither sends anything. Send is the row's button; the others are behind its "···".</p></details>
     ${campaign.active ? "" : html`<p class="warn small">The campaign is off. First DMs wait until it is on.</p>`}
     <ul class="u-card u-list">${refused.slice(0, MISSED_SHOWN).map((r) => {
       const who = r.username ? `@${r.username}` : "this person";

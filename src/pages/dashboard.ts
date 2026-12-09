@@ -280,7 +280,7 @@ function needsYou(ctx: Ctx, campaigns: Campaign[], missed: Map<number, MissedCom
     const firstDm = list.filter((r) => r.type === "comment").length;
     const detail = [tapped ? `${plural(tapped, "person", "people")} tapped and got nothing` : "", firstDm ? `${plural(firstDm, "person", "people")} never got the first DM` : ""].filter(Boolean).join("; ");
     items.push({
-      what: html`<a href="/dashboard/campaigns/${c.id}#to-check" title="${detail}">${plural(list.length, "person", "people")} waiting on ${c.name}</a>`,
+      what: html`<a href="/dashboard/campaigns/${c.id}#to-check" title="${detail}">${plural(list.length, "person", "people")} waiting on ${titleBeside(c)}</a>`,
       when: leftWords(list),
     });
   }
@@ -297,7 +297,7 @@ function needsYou(ctx: Ctx, campaigns: Campaign[], missed: Map<number, MissedCom
     return list?.length ? [{ c, n: list.length, left: Math.min(...list.map((m) => m.left)) }] : [];
   });
   for (const { c, n, left } of toCheck.sort((a, b) => a.left - b.left)) {
-    items.push({ what: html`<a href="/dashboard/campaigns/${c.id}#to-check">${plural(n, "comment")} to check on ${c.name}</a>`, when: leftShort(left) });
+    items.push({ what: html`<a href="/dashboard/campaigns/${c.id}#to-check">${plural(n, "comment")} to check on ${titleBeside(c)}</a>`, when: leftShort(left) });
   }
   return items.filter((i): i is NeedsItem => i !== null);
 }
@@ -365,15 +365,6 @@ export async function switchCampaign(ctx: Ctx, request: Request, id: number): Pr
   if (own) return redirect(`${own}?switched=1`);
   // Back to the same row, in the same filter, which says what changed; the page's script puts the scroll back where it was.
   return redirect(`/dashboard?${filter}switched=${id}#c-${id}`);
-}
-
-/** How long ago, in the largest whole unit: "just now", "40 minutes ago", "5 hours ago", "3 days ago". */
-export function ago(ms: number, now: number): string {
-  const d = Math.max(0, now - ms);
-  if (d < MINUTE) return "just now";
-  if (d < HOUR) return `${plural(Math.floor(d / MINUTE), "minute")} ago`;
-  if (d < DAY) return `${plural(Math.floor(d / HOUR), "hour")} ago`;
-  return `${plural(Math.floor(d / DAY), "day")} ago`;
 }
 
 /** An age in the short form the owner's other apps use: "just now", "25 min ago", "3 h ago", "2 d ago". */
@@ -452,23 +443,22 @@ export function callsWords(perHour: number): string {
 
 /**
  * First DMs per day over the last 14 days, as small bars the way the owner's other apps draw them:
- * grey, the newest day in ink, on the right. Only the last `live` days are drawn; the ones before the
- * campaign could send anything stay blank, so a new campaign doesn't read as two weeks of zeros.
+ * grey, the newest day in ink, on the right. Only the last `live` days are drawn, so a new campaign
+ * doesn't read as two weeks of zeros.
  * Nothing is drawn while there is a single day, since one bar says nothing.
  */
 export function dmChart(days: number[], live = days.length): Html {
   const shown = days.slice(days.length - Math.max(1, Math.min(live, days.length)));
   if (shown.length < 2) return html``;
-  const skip = days.length - shown.length;
   const max = Math.max(1, ...shown);
   const total = shown.reduce((a, b) => a + b, 0);
   const span = shown.length === days.length ? `last ${days.length} days` : `since it started ${shown.length} days ago`;
   const label = `First DMs per day, ${span}: ${shown.join(", ")} (${total} in all)`;
   const bars = shown.map((n, i) => {
     const h = Math.max(2, Math.round((n / max) * 24));
-    return html`<rect x="${(skip + i) * 6}" y="${24 - h}" width="4" height="${h}" rx="1"${i === shown.length - 1 ? html` class="now"` : ""}></rect>`;
+    return html`<rect x="${i * 6}" y="${24 - h}" width="4" height="${h}" rx="1"${i === shown.length - 1 ? html` class="now"` : ""}></rect>`;
   });
-  const w = days.length * 6 - 2;
+  const w = shown.length * 6 - 2;
   return html`<svg class="dm-chart" viewBox="0 0 ${w} 24" width="${w}" height="24" role="img" aria-label="${label}"><title>${label}</title>${bars}</svg>`;
 }
 
@@ -561,7 +551,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
     const waitingOnYou = people.get(c.id)?.waitingOnYou ?? 0;
     if (!c.active) {
       return r?.offSince
-        ? html`<span class="u-st" title="Turned off ${dayWords(r.offSince, now, tz)}, at ${fmtTime(r.offSince, tz)}">Off since ${dayWords(r.offSince, now, tz)}</span>`
+        ? html`<span class="u-st" title="Turned off ${fmtTime(r.offSince, tz)}">Off since ${dayWords(r.offSince, now, tz)}</span>`
         : html`<span class="u-st">Off</span>`;
     }
     if (waitingOnYou) return html`<span class="u-st u-warn">${plural(waitingOnYou, "person", "people")} waiting on you</span>`;
