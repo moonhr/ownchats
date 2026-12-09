@@ -43,7 +43,10 @@ Every value below lives once, in `src/pages/html.ts`. A page uses the parts and 
 13. **Tabs** are one line of names with counts, the chosen one underlined in ink: the All, On, Off and Quiet filter, Activity's views, a campaign's comments.
 14. **The switch** turns a campaign or a setting on and off. It is teal while on, since that is the campaign running on its own.
 15. **Folds** are one line with a down arrow that turns up when open. Long explanations, the What each button does of To check, and the activity log of a campaign live in folds.
-16. **Numbers.** Up to 9,999 in full, then 12K and 1.2M in a list. A tile is a label and one number. Ages in a list read min, h and d.
+16. **Numbers and time.** Up to 9,999 in full, then 12K and 1.2M in a list. A tile is its label, then one number under it in 22. Times read "Nov 4, 6:33 AM" in the owner's time zone, never 06:33 or UTC. Ages read min, h and d ("3 h ago"), deadlines the same ("6 d left"), with the exact time on hover. Small bars are grey with the newest in ink, and are left out while there is only one.
+    - **A thing's page** has one fact line under its name. Its other facts go in a card of label and value lines.
+    - **Moves.** A row's one usual move is a button. Its rarer moves sit behind that row's "···", each still asking first when it did before.
+    - **Needs you** lines say the thing first, in 8 words at most, with the deadline or detail as a grey line under it and no parentheses.
 17. **Empty.** Nothing is said in one grey line of six words at most, with no card around it.
 
 ## The shell

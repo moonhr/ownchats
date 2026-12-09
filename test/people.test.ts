@@ -68,7 +68,7 @@ describe("people, not attempts", () => {
     expect(card).toContain("1 person waiting on you");
     expect(card).not.toContain("DMs sent");
     expect(card).not.toContain("failed</div>");
-    expect(card).toContain("Agents library: 1 person tapped and got nothing");
+    expect(card).toContain('title="1 person tapped and got nothing">1 person waiting on Agents library</a>');
 
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
     expect(page).toContain("<b>4 asked</b>: 3 answered by OwnChats, 1 by hand,");

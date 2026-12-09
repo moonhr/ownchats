@@ -36,7 +36,7 @@ import {
   type CommentLine,
   type CommentTally,
 } from "../stats";
-import { activityTable, askLine, campaignCalls, campaignSwitch, dayWords, DROP_SWITCHED, healthBanner, KIND_LABEL, recentLine, shortcutNote, switchedNote, titleBeside, videoMarks } from "./dashboard";
+import { activityTable, ageWords, leftShort, askLine, campaignCalls, campaignFacts, campaignSwitch, dayWords, DROP_SWITCHED, healthBanner, KIND_LABEL, shortcutNote, switchedNote, titleBeside, videoMarks } from "./dashboard";
 import { fmtCount, fmtTime, html, page, pageHead, plural, raw, redirect, type Html } from "./html";
 import { timeZoneOf } from "../time";
 
@@ -99,7 +99,7 @@ function waitingNotice(ctx: Ctx, campaign: Campaign): Html {
 }
 
 /** Instagram's numbers for the campaign's post, and how many of its viewers this campaign reached. */
-function postNumbers(campaign: Campaign, stats: MediaStats | undefined, dmsSent: number, links: number, tz: string): Html {
+function postNumbers(campaign: Campaign, stats: MediaStats | undefined, dmsSent: number, links: number, tz: string, now: number): Html {
   if (!campaign.mediaId) return html``;
   if (!stats) {
     return html`<p class="muted small">${campaign.active
@@ -124,11 +124,12 @@ function postNumbers(campaign: Campaign, stats: MediaStats | undefined, dmsSent:
         ? html`<p class="warn small">Could not read Instagram's numbers for this post: ${stats.problem}</p>`
         : "";
   return html`${problem}
-    ${shown.length ? html`<div class="stats small">${shown.map(([n, label]) => html`<div><b>${fmtCount(n)}</b>${label}</div>`)}</div>` : ""}
+    ${shown.length ? html`<div class="u-tiles">${shown.map(([n, label]) => html`<div class="u-tile"><span class="u-tl"><span>${label}</span></span><b>${fmtCount(n)}</b></div>`)}</div>` : ""}
     ${stats.updatedAt
-      ? html`<p class="muted small">${views > 0 && dmsSent > 0
-          ? `${ofViews(dmsSent, views)} of views led to a DM from this campaign, and ${ofViews(links, views)} to the link. `
-          : ""}Views count since the post went up, DMs since the campaign started. From Instagram, ${campaign.active ? "updated" : "last read"} ${fmtTime(stats.updatedAt, tz)}.</p>`
+      ? html`<p class="muted small"><span title="${fmtTime(stats.updatedAt, tz)}">From Instagram, ${campaign.active ? "updated" : "last read"} ${ageWords(stats.updatedAt, now)}</span></p>
+        ${views > 0 && dmsSent > 0
+          ? html`<details class="u-fold"><summary>Views that led to a DM</summary><p class="hint">${ofViews(dmsSent, views)} of views led to a DM from this campaign, and ${ofViews(links, views)} to the link. Views count since the post went up, DMs since the campaign started.</p></details>`
+          : ""}`
       : ""}`;
 }
 
@@ -192,10 +193,10 @@ function hideAllButton(base: string, m: MissedComment, who: string, here: number
   const elsewhere = total - here;
   const ask = `Hide all ${total} comments from ${who} on Instagram${elsewhere > 0 ? `, ${elsewhere} of them under other campaigns` : ""}? They are hidden for everyone but their writer, who isn't told. Nothing is sent, they leave To check, and nobody is counted.`;
   return html`<form method="post" action="${base}/hide-all" data-ask="${ask}" onsubmit="return confirm(this.dataset.ask)">
-    <input type="hidden" name="from_id" value="${m.fromId}"><button class="secondary">Hide all from ${who}</button></form>`;
+    <input type="hidden" name="from_id" value="${m.fromId}"><button>Hide all from ${who}</button></form>`;
 }
 
-function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, listedByWriter: Map<string, number>): Html {
+function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, listedByWriter: Map<string, number>, now: number): Html {
   if (!missed.length) return html``;
   const base = `/dashboard/campaigns/${campaign.id}`;
   const action = `${base}/answer`;
@@ -208,40 +209,37 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, 
       const who = m.fromUsername ? `@${m.fromUsername}` : "this person";
       const here = missed.filter((o) => o.fromId === m.fromId).length;
       const ask = `Send this campaign's DM to ${who}?`;
+      const answer = campaign.active
+        ? html`<form method="post" action="${action}" data-ask="${ask}" onsubmit="return confirm(this.dataset.ask)">
+            <input type="hidden" name="comment_id" value="${m.id}"><button>Answer</button></form>`
+        : "";
+      const copy = html`<form method="post" action="${base}/by-hand" data-ask="${`Get a reply to paste to ${who} in Instagram, with your tracked link, and mark them answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
+            <input type="hidden" name="type" value="missed"><input type="hidden" name="id" value="${m.id}"><input type="hidden" name="reply" value="1"><button>Copy reply</button></form>`;
       return html`<li class="u-row"><div class="u-t">
-        <b>${writerLink(m.fromUsername, "Someone")} <span class="u-fact">${fmtTime(m.commentedAt, tz)}, ${timeLeft(m.left)}</span></b>
+        <b>${writerLink(m.fromUsername, "Someone")} <span class="u-fact" title="${fmtTime(m.commentedAt, tz)}">${ageWords(m.commentedAt, now)}, ${leftShort(m.left)}</span></b>
         <p class="u-wrap">${m.text.length > 280 ? `${m.text.slice(0, 280)}...` : m.text}</p>
         <span class="u-st">${whyMissed(m, campaign)}${viewLinks(m.permalink, m.id)}</span>
-        <div class="row u-gap">
-          ${campaign.active
-            ? html`<form method="post" action="${action}" data-ask="${ask}" onsubmit="return confirm(this.dataset.ask)">
-                <input type="hidden" name="comment_id" value="${m.id}"><button>Answer</button></form>
-              ${m.spelling && !campaign.anyComment
-                ? html`<form method="post" action="${action}" data-ask="${`Add ${m.spelling} as a spelling and send this campaign's DM to ${who}?`}" onsubmit="return confirm(this.dataset.ask)">
-                    <input type="hidden" name="comment_id" value="${m.id}"><input type="hidden" name="spelling" value="${m.spelling}">
-                    <button class="secondary">Add "${m.spelling}" and answer</button></form>`
-                : ""}`
+      </div><div class="u-btns">${answer || copy}${moreMenu(who, html`
+          ${campaign.active && m.spelling && !campaign.anyComment
+            ? html`<form method="post" action="${action}" data-ask="${`Add ${m.spelling} as a spelling and send this campaign's DM to ${who}?`}" onsubmit="return confirm(this.dataset.ask)">
+                <input type="hidden" name="comment_id" value="${m.id}"><input type="hidden" name="spelling" value="${m.spelling}">
+                <button>Add "${m.spelling}" and answer</button></form>`
             : ""}
-          <form method="post" action="${base}/by-hand" data-ask="${`Get a reply to paste to ${who} in Instagram, with your tracked link, and mark them answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
-            <input type="hidden" name="type" value="missed"><input type="hidden" name="id" value="${m.id}"><input type="hidden" name="reply" value="1"><button class="secondary">Copy reply</button></form>
+          ${answer ? copy : ""}
           <form method="post" action="${base}/by-hand" data-ask="${`Mark ${who} as answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
-            <input type="hidden" name="type" value="missed"><input type="hidden" name="id" value="${m.id}"><button class="secondary">Already answered by hand</button></form>
+            <input type="hidden" name="type" value="missed"><input type="hidden" name="id" value="${m.id}"><button>Already answered by hand</button></form>
           <form method="post" action="${base}/ignore" data-ask="${`Ignore this comment from ${who}? Nothing is sent, it leaves To check, and nobody is counted.`}" onsubmit="return confirm(this.dataset.ask)">
-            <input type="hidden" name="comment_id" value="${m.id}"><button class="secondary">Ignore</button></form>
+            <input type="hidden" name="comment_id" value="${m.id}"><button>Ignore</button></form>
           <form method="post" action="${base}/hide" data-ask="${`Hide this comment from ${who} on Instagram? It is hidden for everyone but its writer, who isn't told. Nothing is sent, it leaves To check, and nobody is counted.`}" onsubmit="return confirm(this.dataset.ask)">
-            <input type="hidden" name="comment_id" value="${m.id}"><button class="secondary">Hide</button></form>
-          ${hideAllButton(base, m, who, here, Math.max(here, listedByWriter.get(m.fromId) ?? 0))}
-        </div>
-      </div></li>`;
+            <input type="hidden" name="comment_id" value="${m.id}"><button>Hide</button></form>
+          ${hideAllButton(base, m, who, here, Math.max(here, listedByWriter.get(m.fromId) ?? 0))}`)}</div></li>`;
     })}</ul>
     ${missed.length > MISSED_SHOWN ? html`<p class="muted small">And ${missed.length - MISSED_SHOWN} more, older ones. Answer these first.</p>` : ""}`;
 }
 
-/** How long is left of Meta's window for a refused send, in words. */
+/** How long is left of Meta's window for a refused send, short: "14 h left". */
 function windowLeft(r: RefusedSend): string {
-  if (r.type === "comment") return timeLeft(r.left).replace("to answer", "to send");
-  const hours = Math.floor(r.left / 3_600_000);
-  return hours >= 2 ? `${hours} hours left to send` : `${Math.max(1, Math.floor(r.left / 60_000))} minutes left to send`;
+  return leftShort(r.left);
 }
 
 function refusedSection(campaign: Campaign, refused: RefusedSend[], tz: string): Html {
@@ -261,24 +259,26 @@ function refusedSection(campaign: Campaign, refused: RefusedSend[], tz: string):
           : "Meta's window for OwnChats to send this has closed: answer by hand."
         : r.nextAt === null
           ? `OwnChats stopped retrying after ${tries}.`
-          : `Next try ${fmtTime(r.nextAt, tz)} (${tries}).`;
+          : `Next try ${fmtTime(r.nextAt, tz)}, ${tries}.`;
       const canSend = r.canSend && (r.type === "message" || campaign.active);
+      const copy = html`<form method="post" action="${base}/by-hand" data-ask="${`Get a reply to paste to ${who} in Instagram, with your tracked link, and mark them answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
+            <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><input type="hidden" name="reply" value="1"><button>Copy reply</button></form>`;
       return html`<li class="u-row"><div class="u-t">
         <b>${r.username ? `@${r.username}` : "Someone"}${r.canSend ? html` <span class="u-fact">${windowLeft(r)}</span>` : ""}</b>
         <p>Didn't get ${r.what}.</p>
         <span class="u-st">${next}</span>
-        <div class="row u-gap">
-          ${canSend
-            ? html`<form method="post" action="${base}/send" data-ask="${`Send ${r.what.replace(/ \(.*\)$/, "")} to ${who} now?`}" onsubmit="return confirm(this.dataset.ask)">
-                <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><button>Send</button></form>`
-            : ""}
-          <form method="post" action="${base}/by-hand" data-ask="${`Get a reply to paste to ${who} in Instagram, with your tracked link, and mark them answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
-            <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><input type="hidden" name="reply" value="1"><button class="secondary">Copy reply</button></form>
+      </div><div class="u-btns">${canSend
+        ? html`<form method="post" action="${base}/send" data-ask="${`Send ${r.what.replace(/ \(.*\)$/, "")} to ${who} now?`}" onsubmit="return confirm(this.dataset.ask)">
+            <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><button>Send</button></form>`
+        : copy}${moreMenu(who, html`${canSend ? copy : ""}
           <form method="post" action="${base}/by-hand" data-ask="${`Mark ${who} as answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
-            <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><button class="secondary">Already answered by hand</button></form>
-        </div>
-      </div>`;
-    })}`;
+            <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><button>Already answered by hand</button></form>`)}</div></li>`;
+    })}</ul>`;
+}
+
+/** A row's rarer moves, behind its "···": the same forms, each still asking first. */
+function moreMenu(who: string, items: Html): Html {
+  return html`<details class="more"><summary aria-label="More for ${who}" title="More">···</summary><div class="menu">${items}</div></details>`;
 }
 
 /** The "Answered by hand" button: marks the person, sends nothing. */
@@ -538,28 +538,29 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
   return page(
     campaign.name,
     html`${healthBanner(ctx)}
-      ${pageHead(html`${campaign.videoId ? html`<span class="u-id">${campaign.videoId}</span>` : ""}${titleBeside(campaign)}`, {
+      ${pageHead(html`${campaign.videoId ? html`<span class="u-id">${campaign.videoId}</span>` : ""}${titleBeside(campaign)}${videoMarks(campaign, all)}`, {
         lead: media?.thumbnailUrl ? html`<span class="u-thumb" aria-hidden="true"><img src="${media.thumbnailUrl}" alt=""></span>` : undefined,
-        fact: videoMarks(campaign, all),
+        fact: askLine(campaign),
         buttons: html`${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}<a class="button" href="${base}/edit">Edit</a>`,
       })}
       ${url.searchParams.has("switched") ? switchedNote(campaign) : ""}
-      <div class="facts">
-        <p class="u-wrap">${caption(media, campaign)}</p>
-        <p class="muted small">${askLine(campaign)}</p>
-        ${recentLine(campaign, stats?.postedAt ?? null, (await campaignRecent(ctx)).get(campaign.id), ctx.now(), tz)}
-        <p><span class="muted small" title="Started ${fmtTime(campaign.createdAt, tz)}">Started ${dayWords(campaign.createdAt, ctx.now(), tz)}</span>${media?.timestamp ? html`, posted ${fmtTime(media.timestamp, tz)}` : ""}${media?.permalink ? html`. <a href="${media.permalink}" rel="noopener noreferrer" target="_blank">Open on Instagram</a>` : ""}</p>
-        ${shortcuts.value ? html`<p id="shortcuts">${shortcuts}</p>` : ""}
-      </div>
+      ${campaignFacts(campaign, {
+        postedAt: stats?.postedAt ?? media?.timestamp ?? null,
+        recent: (await campaignRecent(ctx)).get(campaign.id),
+        now: ctx.now(),
+        tz,
+        caption: caption(media, campaign),
+        permalink: media?.permalink,
+        shortcuts: shortcuts.value ? shortcuts : undefined,
+      })}
 
       ${waitingNotice(ctx, campaign)}
-      ${postNumbers(campaign, stats, fc.dmsSent, fc.links, tz)}
+      ${postNumbers(campaign, stats, fc.dmsSent, fc.links, tz, ctx.now())}
 
-      <div id="to-check">${notice}${sendNotice(url)}${await hideNotice(ctx, campaign.id, url)}${await hideAllNotice(ctx, url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz, listedByWriter)}</div>
+      <div id="to-check">${notice}${sendNotice(url)}${await hideNotice(ctx, campaign.id, url)}${await hideAllNotice(ctx, url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz, listedByWriter, ctx.now())}</div>
 
       <h2>People</h2>
       <p>${peopleLine(people)}</p>
-      <p class="muted small">Everyone this campaign answered since it started, each person once.</p>
       <table class="figures"><thead><tr><th></th><th class="num">From comments</th>${dmColumn ? html`<th class="num">From DMs</th>` : ""}</tr></thead><tbody>
         <tr><td>Answered by OwnChats</td>${cell(fc.dmsSent)}${dmColumn ? cell(fd.dmsSent) : ""}</tr>
         ${campaign.openingButton ? html`<tr><td>Tapped the button or replied</td>${cell(fc.opened, fc.dmsSent)}${dmColumn ? html`<td></td>` : ""}</tr>` : ""}
@@ -572,7 +573,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         <tr><td>Got the link</td>${cell(fc.links, fc.dmsSent)}${dmColumn ? cell(fd.links, fd.dmsSent) : ""}</tr>
         ${clickRow ? html`<tr><td>Clicked a link</td>${cell(fc.clicks, fc.links)}${dmColumn ? cell(fd.clicks, fd.links) : ""}</tr>` : ""}
       </tbody></table>
-      ${clickRow ? html`<p class="muted small">Each person's first click counts once, whichever link and however often; link previews don't count. The share is of the people who got the link.</p>` : ""}
+      <details class="u-fold"><summary>How people are counted</summary><p class="hint">Everyone this campaign answered since it started, each person once.${clickRow ? " Each person's first click counts once, whichever link and however often; link previews don't count. The share is of the people who got the link." : ""}</p></details>
       <p class="muted small">Last 24 hours: ${plural(lastDay.dmsSent, "first DM")}, ${plural(lastDay.taps, "tap")}, ${plural(lastDay.emails, "email")},
         ${plural(lastDay.links, "link")} sent${clickRow ? `, ${plural(lastDay.clicks, "person", "people")} clicked for the first time` : ""}.${results.resent
           ? ` ${plural(results.resent, "link was", "links were")} sent again because someone sent the keyword by DM (last 90 days).`
@@ -601,7 +602,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         ? html`<p class="muted">${show === "all" ? "No comments yet." : "None."}</p>`
         : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th></th><th>What happened</th></tr></thead><tbody>
             ${comments.map(
-              (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small">${fmtTime(line.commented_at, tz)}</span></td>
+              (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small" title="${fmtTime(line.commented_at, tz)}">${ageWords(line.commented_at, ctx.now())}</span></td>
                 <td class="u-wrap">${commentText(line)}</td>
                 <td class="u-nw">${commentArrow(line)}</td>
                 <td>${outcome(line, campaign, names)}</td></tr>`,

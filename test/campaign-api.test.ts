@@ -101,14 +101,14 @@ describe("Trial Reels", () => {
     const trialPage = await dashboard(`/dashboard/campaigns/${trial}`);
     expect(trialPage).toContain(`<span class="pill trial">Trial of <a href="/dashboard/campaigns/${original}" title="Garden plan">sf-9</a></span>`);
     // The id stands before the name, so the name's own "(SF-37)" is left off.
-    expect(trialPage).toContain('<span class="u-id">SF-37</span>Garden plan guide</h1>');
-    expect(trialPage).toContain("Trial posted <b>3 hours ago</b>");
+    expect(trialPage).toContain('<span class="u-id">SF-37</span>Garden plan guide <span class="pill trial">');
+    expect(trialPage).toMatch(/<dt>Posted<\/dt><dd><span title="[^"]+">3 h ago<\/span><\/dd>/);
     expect(await dashboard(`/dashboard/campaigns/${original}`)).toContain(`<span class="pill trial">Trialled as <a href="/dashboard/campaigns/${trial}" title="Garden plan guide (SF-37)">SF-37</a></span>`);
     // In the list a row opens its page, so the trial is a pill and its original the quiet detail, with no link inside.
     const list = await dashboard();
     expect(list).toContain(`<span class="u-id">SF-37</span><a class="u-rl" href="/dashboard/campaigns/${trial}" title="Started `);
     expect(list).toContain(`">Garden plan guide</a><span class="u-pill">Trial</span>`);
-    expect(list).toContain('<span class="u-pill">Trial</span><span class="u-fact"> trial of sf-9</span>');
+    expect(list).toContain('<span class="u-pill">Trial</span> <span class="u-fact">trial of sf-9</span>');
     expect(list).toContain("Posted 3 h ago, no comment yet");
     expect(list).not.toContain('class="pill trial"');
   });

@@ -372,7 +372,7 @@ describe("the step after a tap", () => {
     expect(page).toContain("Waiting on a refused send<span> · 1</span>");
     expect(page).toContain(`@${FAN.username}`);
     expect(page).toContain("OwnChats stopped retrying after 9 tries so far.");
-    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("Agents library: 1 person tapped and got nothing, 1 h left to answer");
+    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain('1 person waiting on Agents library</a></b><span class="u-st">1 h left</span>');
 
     w.meta.clearFailures();
     const conversationId = (await env.DB.prepare("SELECT id FROM conversations").first<{ id: number }>())!.id;

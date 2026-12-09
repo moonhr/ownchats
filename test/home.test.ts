@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCampaign } from "../src/campaigns";
 import { MetaError, type Media } from "../src/meta/client";
+import { fmtTime } from "../src/pages/html";
 import { saveSettings } from "../src/settings";
 import { DAY, HOUR, MINUTE } from "../src/time";
 import { BASE, FAN, FAN2, OTHER_POST, REEL, setupWorld } from "./helpers";
@@ -62,9 +63,9 @@ describe("what needs you", () => {
 
     const shown = strip(await home());
     expect(shown).toContain(`href="/dashboard/campaigns/${agents}#to-check">2 comments to check on Agents library</a>`);
-    expect(shown).toContain("(oldest: 1 day left to answer)");
+    expect(shown).toContain('2 comments to check on Agents library</a></b><span class="u-st">1 d left</span>');
     expect(shown).toContain(`href="/dashboard/campaigns/${setup}#to-check">1 comment to check on Setup guide</a>`);
-    expect(shown).toContain("(6 days left to answer)");
+    expect(shown).toContain('1 comment to check on Setup guide</a></b><span class="u-st">6 d left</span>');
     expect(shown.indexOf("Agents library")).toBeLessThan(shown.indexOf("Setup guide"));
   });
 
@@ -108,20 +109,20 @@ describe("what needs you", () => {
     await problem({ last_poll_problem: `${at}|Meta said <b>no</b>`, next_post_problem: `${at}|Meta said maybe` });
     await w.campaign();
     let shown = strip(await home());
-    expect(shown).toContain("The last check for missed comments failed");
+    expect(shown).toContain("Check for missed comments failed");
     expect(shown).toContain("Meta said &lt;b&gt;no&lt;/b&gt;");
     expect(shown).not.toContain("your next post");
 
     await env.DB.prepare("DELETE FROM campaigns").run();
     await waiting();
     shown = strip(await home());
-    expect(shown).toContain("The last look for your next post failed");
+    expect(shown).toContain("Look for your next post failed");
     expect(shown).not.toContain("missed comments");
   });
 });
 
 describe("a post no waiting campaign attached to", () => {
-  const POINTER = `<a href="#no-campaign">A post went up with no campaign</a>`;
+  const POINTER = `<a href="#no-campaign">A post has no campaign</a>`;
 
   it("is an entry in the list, pointed to from Needs you, until its caption asks for the keyword", async () => {
     const id = await waiting();
@@ -395,7 +396,7 @@ describe("what each campaign row says about its recent days", () => {
   // On the campaign's own page: the list keeps one status line per campaign.
   const row = async (id: number) => {
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    return /<p class="small recent">.*?<\/p>/s.exec(page)?.[0] ?? "";
+    return /<dl class="u-card u-facts">.*?<\/dl>/s.exec(page)?.[0] ?? "";
   };
 
   it("says how old the Reel is, the last matching comment and the DMs of the last 7 days", async () => {
@@ -404,20 +405,20 @@ describe("what each campaign row says about its recent days", () => {
     await w.sendComment(w.comment("AGENTS please", FAN, { ago: 9 * DAY }));
     await w.sendComment(w.comment("agents", FAN2, { ago: 30 * MINUTE }));
     const line = await row(id);
-    expect(line).toContain("Reel posted <b>3 days ago</b>");
-    expect(line).toContain('Last matching comment <b>30 minutes ago</b> <span class="muted">"agents"</span>');
-    expect(line).toContain("<b>1</b> DM in the last 7 days");
+    expect(line).toMatch(/<dt>Posted<\/dt><dd><span title="[^"]+">3 d ago<\/span>/);
+    expect(line).toMatch(/<dt>Last comment<\/dt><dd><span title="[^"]+">30 min ago<\/span> <span class="muted">"agents"<\/span>/);
+    expect(line).toContain('<dt>DMs, 7 days</dt><dd><span class="dms"><b>1</b>');
   });
 
   it("counts only the last 7 days, and says when nothing matched yet", async () => {
     const id = await w.campaign();
-    expect(await row(id)).toContain("No matching comment yet");
-    expect(await row(id)).toContain("<b>0</b> DMs in the last 7 days");
+    expect(await row(id)).toContain("<dt>Last comment</dt><dd>None yet</dd>");
+    expect(await row(id)).toContain('<span class="dms"><b>0</b>');
     await w.sendComment(w.comment("agents", FAN));
     w.clock.advance(8 * DAY);
     const line = await row(id);
-    expect(line).toContain("Last matching comment <b>8 days ago</b>");
-    expect(line).toContain("<b>0</b> DMs in the last 7 days");
+    expect(line).toMatch(/">8 d ago<\/span>/);
+    expect(line).toContain('<span class="dms"><b>0</b>');
   });
 });
 
@@ -601,8 +602,7 @@ describe("deciding which campaigns to keep on", () => {
     await flip(id, "off");
     const since = (await home()).match(/<span class="u-st" title="Turned off today, at ([^"]+)">Off since today<\/span>/)?.[1];
     expect(since).toBeDefined();
-    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    expect(since).toContain(fmt.format(offAt));
+    expect(since).toBe(fmtTime(offAt, "America/Toronto"));
     expect((await env.DB.prepare("SELECT active_changed_at AS t FROM campaigns WHERE id = ?").bind(id).first<{ t: number }>())!.t).toBe(offAt);
 
     await flip(id, "on");
@@ -633,9 +633,9 @@ describe("deciding which campaigns to keep on", () => {
   it("says when a campaign started in plain words, with the exact time on hover", async () => {
     await saveSettings(env.DB, env.ADMIN_PASSWORD, { time_zone: "America/Toronto" });
     const id = await w.campaign();
-    const started = () => own(id).then((p) => p.match(/<span class="muted small" title="Started ([^"]+)">Started ([^<]+)<\/span>/)?.slice(1));
+    const started = () => own(id).then((p) => p.match(/<span title="Started ([^"]+)">([^<]+)<\/span>/)?.slice(1));
     const [exact, words] = (await started())!;
-    expect(exact).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d E[SD]T$/);
+    expect(exact).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d [AP]M$/);
     expect(["today", "yesterday"]).toContain(words);
     w.clock.advance(3 * DAY);
     expect((await started())![1]).toMatch(/^(3|4) days ago$/);
@@ -653,23 +653,26 @@ describe("deciding which campaigns to keep on", () => {
     await w.sendComment(w.comment("agents", FAN2, { ago: 30 * MINUTE }));
     const row = await own(id);
     expect(row).toContain('aria-label="First DMs per day, since it started 11 days ago: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 (2 in all)"');
-    expect(row).toContain("<b>1</b> DM in the last 7 days");
+    expect(row).toContain('<span class="dms"><b>1</b>');
     w.clock.advance(5 * DAY);
     expect(await own(id)).toContain('aria-label="First DMs per day, last 14 days: 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 (1 in all)"');
   });
 
-  it("leaves the days before a campaign started blank in the chart", async () => {
+  it("draws no chart for a single day, and leaves the days before a campaign started blank", async () => {
     const id = await w.campaign();
     const row = await own(id);
-    expect(row).toContain('aria-label="First DMs per day, since it started today: 0 (0 in all)"');
-    expect(row).toContain('<line x1="78" y1="19.5" x2="82" y2="19.5"></line>');
+    // A single day is a single bar, which says nothing: no chart until the second day.
+    expect(row).not.toContain('class="dm-chart"');
+    w.clock.advance(DAY);
+    expect(await own(id)).toContain('aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"');
+    expect(await own(id)).toContain('<rect x="72" y="22" width="4" height="2" rx="1"></rect><rect x="78" y="22" width="4" height="2" rx="1" class="now"></rect>');
   });
 });
 
 describe("the line that says what a campaign answers", () => {
   const line = async (id: number) => {
     const row = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    return /<p class="muted small">((?:Comment|Any comment).*?)<\/p>/s.exec(row)?.[1] ?? "";
+    return /<span class="u-fact">((?:Comment|Any comment).*?)<\/span><\/div>/s.exec(row)?.[1] ?? "";
   };
 
   it("names the main keyword, keeps the other spellings on hover, and says the email ask only when there is one", async () => {

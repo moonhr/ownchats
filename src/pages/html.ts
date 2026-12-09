@@ -85,7 +85,7 @@ nav.foot a{flex:1 1 0;display:flex;align-items:center;justify-content:center;min
 .more{position:relative;flex:none}.more>summary{display:flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;padding:0 8px;border-radius:8px;list-style:none;cursor:pointer;font-size:17px;font-weight:750;letter-spacing:1px;color:var(--ink2)}
 .more>summary::-webkit-details-marker{display:none}.more>summary:hover,.more[open]>summary,.more:has([aria-current])>summary{background:var(--card2);color:var(--ink)}
 .more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:6;min-width:180px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;box-shadow:0 8px 24px var(--band)}
-.more .menu a,.more .menu button{display:flex;align-items:center;width:100%;min-height:36px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:400;text-align:left;text-decoration:none;cursor:pointer;white-space:nowrap}
+.more .menu a,.more .menu button{display:flex;align-items:center;justify-content:flex-start;width:100%;min-height:36px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:400;text-align:left;text-decoration:none;cursor:pointer;white-space:nowrap}
 .more .menu a:hover,.more .menu button:hover,.more .menu a[aria-current]{background:var(--card2)}.more .menu a[aria-current]{font-weight:650}.more .menu form{margin:0}
 @media (max-width:899.98px){.more>summary{min-width:44px;min-height:44px}.more .menu a,.more .menu button{min-height:44px}}
 
@@ -93,7 +93,7 @@ nav.foot a{flex:1 1 0;display:flex;align-items:center;justify-content:center;min
 .u-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 24px;min-height:36px}
 .u-hn{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
 .u-head h1,h1{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere}h1{margin:0 0 24px}.u-head h1{margin:0}
-.u-head .u-thumb{align-self:center}
+.u-head .u-thumb{align-self:center}.u-head:has(>.u-thumb)>.u-hn{flex:1 1 200px}.u-head:has(>.u-thumb)>.u-hn>.u-fact{flex-basis:100%}
 .u-fact{font-size:13px;color:var(--ink3)}.u-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.u-head>.u-btns{margin-left:auto}
 h2{font-size:17px;font-weight:650;margin:32px 0 12px}h3{font-size:15px;font-weight:650;margin:0 0 8px}
 
@@ -173,7 +173,7 @@ td.num,th.num{text-align:right}table.figures{max-width:480px}
 @media (max-width:520px){table{display:block;overflow-x:auto}}
 
 .pill,.u-pill{display:inline-block;padding:0 8px;border:1px solid var(--ln2);border-radius:999px;font-size:12px;font-weight:400;line-height:20px;color:var(--ink3);white-space:nowrap;vertical-align:1px}
-.u-t .u-pill{margin-left:8px}.u-t>b>.u-fact{margin-left:4px}
+.u-t .u-pill{margin-left:8px}.u-t>b>.u-fact{white-space:nowrap}
 .pill.sent,.pill.saved,.pill.received{color:var(--up);border-color:var(--up)}.pill.failed{color:var(--bad);border-color:var(--bad)}.pill.skipped,.pill.queued{color:var(--ink3)}
 .pill.off{color:var(--ink3)}.pill.quiet{color:var(--amber);border-color:var(--amber)}
 
@@ -183,10 +183,19 @@ td.num,th.num{text-align:right}table.figures{max-width:480px}
 .step .body{flex:1;min-width:0}.step .body>h3{font-size:17px;margin:0 0 8px}section.card.step{margin:0 0 12px}
 .copy{display:flex;gap:8px;margin:8px 0;align-items:center}.copy code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--sheet)}
 .choices{margin:8px 0 0}.choices select{min-height:36px}
-.recent{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0 0}
-.dm-chart{vertical-align:middle;margin-left:4px;fill:var(--ink);stroke:var(--line)}.dm-chart rect{stroke:none}
+
+.dms{display:inline-flex;align-items:flex-end;gap:12px}.dm-chart{fill:var(--ln2)}.dm-chart rect.now{fill:var(--ink)}
 .status-note{margin:-12px 0 16px;font-size:13px;color:var(--ink3)}.status-note a{color:inherit}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px;background:var(--ink3)}.dot.warn{background:var(--amber)}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:0 0 8px}.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:12px;color:var(--ink3)}.stats b{display:block;font-size:22px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
+/* Tiles: a label, then one number. The same width, filling the row. */
+.u-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:0 0 8px}
+.u-tile{display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);min-width:0}
+.u-tl{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink3)}.u-tl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u-tile b{font-size:22px;font-weight:750;letter-spacing:-.02em;line-height:1.15}
+/* Facts: a label and its value, a line each. */
+.u-facts{margin:0 0 16px}.u-facts>div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 16px;padding:8px 16px;border-top:1px solid var(--line)}.u-facts>div:first-child{border-top:0}
+.u-facts dt{font-size:13px;color:var(--ink3)}.u-facts dd{margin:0;font-size:15px;overflow-wrap:anywhere}.u-facts dd .u-fact{margin-left:4px}
+@media (max-width:520px){.u-facts>div{grid-template-columns:1fr;gap:0}}
+.u-card:has(details.more[open]){overflow:visible}.u-row .more{position:relative;z-index:2}.u-row>.u-btns{flex:none;position:relative;z-index:1}
 .facts{margin:0 0 24px;font-size:13px;color:var(--ink3)}.facts p+p{margin-top:4px}.facts b{color:var(--ink2)}
 .u-gap{margin-top:12px}.u-grow{flex:1 1 auto;min-width:0}.u-wrap{overflow-wrap:anywhere}.u-nw{white-space:nowrap;width:1%}
 .u-linkrow{display:flex;flex-wrap:wrap;gap:0 12px;align-items:flex-end}.u-linkrow>div{flex:2 1 220px}.u-linkrow>div+div{flex:1 1 140px}
@@ -341,11 +350,14 @@ function partsIn(ms: number, tz: string): Record<string, string> {
   return Object.fromEntries(f.formatToParts(ms).map((p) => [p.type, p.value]));
 }
 
-/** A time in the owner's zone (timeZoneOf): "2026-11-06 09:03 EST". */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A time in the owner's zone (timeZoneOf), as the owner's other apps write it: "Nov 6, 9:03 AM". */
 export function fmtTime(ms: number | null | undefined, tz: string): string {
   if (!ms) return "";
   const p = partsIn(ms, tz);
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} ${p.timeZoneName}`;
+  const h = Number(p.hour);
+  return `${MONTHS[Number(p.month) - 1]} ${Number(p.day)}, ${h % 12 || 12}:${p.minute} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** The day in the owner's zone: "2026-11-06". */

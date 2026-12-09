@@ -154,10 +154,16 @@ export function healthBanner(ctx: Ctx): Html {
   return html`<div class="card notice">${notes.map((n) => html`<p>${n}</p>`)}</div>`;
 }
 
-/** A problem the Cron saved as "at|detail", in a sentence. */
-function cronProblem(saved: string | undefined, what: string, tz: string): Html | null {
+/** A problem the Cron saved as "at|detail": what failed, then when and Meta's words in grey. */
+function cronProblem(saved: string | undefined, what: string, tz: string): NeedsItem | null {
   const [at, detail] = (saved ?? "").split("|");
-  return detail ? html`${what} failed (${fmtTime(Number(at), tz)}): ${detail}` : null;
+  return detail ? { what: html`${what} failed`, when: html`${fmtTime(Number(at), tz)}: ${detail}` } : null;
+}
+
+/** A line under Needs you: the thing first, then its deadline or detail in grey. */
+interface NeedsItem {
+  what: Html;
+  when?: Html | string;
 }
 
 /** How close Meta's rate limit is, when near it. A pause after a refusal is the first line of "Needs you" instead. */
@@ -172,13 +178,17 @@ function metaLoadLine(ctx: Ctx): Html | string {
   return "";
 }
 
-/** ", 14 h left to answer" for the soonest of these still inside Meta's window, or nothing when none is. */
+/** A deadline in the short form: "6 d left", "14 h left", "25 min left". */
+export function leftShort(ms: number): string {
+  if (ms >= DAY) return `${Math.floor(ms / DAY)} d left`;
+  if (ms >= HOUR) return `${Math.floor(ms / HOUR)} h left`;
+  return `${Math.max(1, Math.floor(ms / MINUTE))} min left`;
+}
+
+/** The soonest deadline among these still inside Meta's window, or nothing when none is. */
 function leftWords(list: RefusedSend[]): string {
   const left = Math.min(...list.filter((r) => r.left > 0).map((r) => r.left));
-  if (!Number.isFinite(left)) return "";
-  if (left >= 2 * DAY) return `, ${Math.floor(left / DAY)} days left to answer`;
-  if (left >= HOUR) return `, ${Math.floor(left / HOUR)} h left to answer`;
-  return `, ${Math.max(1, Math.floor(left / MINUTE))} min left to answer`;
+  return Number.isFinite(left) ? leftShort(left) : "";
 }
 
 /** What Meta refused in the last 24 hours, for diagnosis: attempts, its code, and what became of the people. */
@@ -240,53 +250,56 @@ function refusalLine(h: RefusalHealth): Html | string {
   return lines.length ? html`<p class="muted small status-note">${lines.map((x, i) => (i ? html`. ${x}` : x))}.</p>` : "";
 }
 
-/** Meta's rate limit was reached: until when, how many people wait for a send, and when the next try is. */
-function rateLimitLine(ctx: Ctx, refused: Map<number, RefusedSend[]>, tz: string): Html {
+/** Meta's rate limit was reached: until when, with who waits and when the next try is on hover. */
+function rateLimitLine(ctx: Ctx, refused: Map<number, RefusedSend[]>, tz: string): NeedsItem {
   const waiting = [...refused.values()].flat();
   const next = Math.min(...waiting.flatMap((r) => (r.nextAt !== null ? [r.nextAt] : [])));
   const until = fmtTime(ctx.load.pausedUntil, tz);
   const who = waiting.length
-    ? html` <b>${plural(waiting.length, "person is", "people are")} waiting for a DM</b> Meta refused.${Number.isFinite(next)
-        ? html` ${next > ctx.load.pausedUntil + MINUTE ? html`OwnChats tries again from ${fmtTime(next, tz)}.` : "OwnChats tries again once the pause ends."} To send one sooner, open its campaign below.`
-        : " OwnChats has stopped retrying them: send them from their campaign below."}`
-    : " Nobody is waiting: new DMs still go out first.";
-  return html`<span class="warn"><b>Instagram's rate limit was reached.</b></span> OwnChats holds back its background reads until ${until}.${who}`;
+    ? `${plural(waiting.length, "person is", "people are")} waiting for a DM Meta refused. ${Number.isFinite(next)
+        ? `${next > ctx.load.pausedUntil + MINUTE ? `OwnChats tries again from ${fmtTime(next, tz)}.` : "OwnChats tries again once the pause ends."} To send one sooner, open its campaign.`
+        : "OwnChats has stopped retrying them: send them from their campaign."}`
+    : "Nobody is waiting: new DMs still go out first.";
+  return {
+    what: html`<span class="warn" title="OwnChats holds back its background reads until ${until}. ${who}">Instagram's rate limit reached</span>`,
+    when: `Paused until ${until}${waiting.length ? `, ${plural(waiting.length, "person", "people")} waiting` : ""}`,
+  };
 }
 
-/** What the owner should look at, most urgent first: each line says what, and links to where to act. */
-function needsYou(ctx: Ctx, campaigns: Campaign[], missed: Map<number, MissedComment[]>, refused: Map<number, RefusedSend[]>, tz: string): Html[] {
+/** What the owner should look at, most urgent first: each line says what, links to where to act, and the deadline in grey. */
+function needsYou(ctx: Ctx, campaigns: Campaign[], missed: Map<number, MissedComment[]>, refused: Map<number, RefusedSend[]>, tz: string): NeedsItem[] {
   const s = ctx.settings;
-  const items: Array<Html | null> = [];
+  const items: Array<NeedsItem | null> = [];
   // While Meta refuses, one line says so with everyone waiting, above the per-campaign lines that link to them.
   if (paused(ctx.load, ctx.now())) items.push(rateLimitLine(ctx, refused, tz));
   // People who asked and got nothing yet come first: their window runs out. Only people still waiting: anyone answered, by OwnChats or by hand, has left the list.
   for (const c of campaigns) {
     const list = refused.get(c.id);
     if (!list?.length) continue;
-    const tapped = list.filter((r) => r.type === "message");
-    const firstDm = list.filter((r) => r.type === "comment");
-    const parts = [
-      ...(tapped.length ? [`${plural(tapped.length, "person", "people")} tapped and got nothing${leftWords(tapped)}`] : []),
-      ...(firstDm.length ? [`${plural(firstDm.length, "person", "people")} never got the first DM${leftWords(firstDm)}`] : []),
-    ];
-    items.push(html`<a href="/dashboard/campaigns/${c.id}#to-check">${c.name}: ${parts.join("; ")}</a>`);
+    const tapped = list.filter((r) => r.type === "message").length;
+    const firstDm = list.filter((r) => r.type === "comment").length;
+    const detail = [tapped ? `${plural(tapped, "person", "people")} tapped and got nothing` : "", firstDm ? `${plural(firstDm, "person", "people")} never got the first DM` : ""].filter(Boolean).join("; ");
+    items.push({
+      what: html`<a href="/dashboard/campaigns/${c.id}#to-check" title="${detail}">${plural(list.length, "person", "people")} waiting on ${c.name}</a>`,
+      when: leftWords(list),
+    });
   }
   // Each problem is cleared by the next good run, and those runs only happen with work to do.
-  if (campaigns.some((c) => c.active && c.nextPostAfter === null)) items.push(cronProblem(s.last_poll_problem, "The last check for missed comments", tz));
-  if (campaigns.some((c) => c.nextPostAfter !== null)) items.push(cronProblem(s.next_post_problem, "The last look for your next post", tz));
+  if (campaigns.some((c) => c.active && c.nextPostAfter === null)) items.push(cronProblem(s.last_poll_problem, "Check for missed comments", tz));
+  if (campaigns.some((c) => c.nextPostAfter !== null)) items.push(cronProblem(s.next_post_problem, "Look for your next post", tz));
   // Each such post is an entry in the list below, where its choices are; this only points there.
   const untaken = untakenPosts(ctx, campaigns);
   if (untaken.length) {
-    items.push(html`<a href="#no-campaign">${untaken.length > 1 ? `${untaken.length} posts` : "A post"} went up with no campaign</a>: say what ${untaken.length > 1 ? "each is" : "it is"} for.`);
+    items.push({ what: html`<a href="#no-campaign">${untaken.length > 1 ? `${untaken.length} posts have` : "A post has"} no campaign</a>`, when: `Say what ${untaken.length > 1 ? "each is" : "it is"} for` });
   }
   const toCheck = campaigns.flatMap((c) => {
     const list = missed.get(c.id);
     return list?.length ? [{ c, n: list.length, left: Math.min(...list.map((m) => m.left)) }] : [];
   });
   for (const { c, n, left } of toCheck.sort((a, b) => a.left - b.left)) {
-    items.push(html`<a href="/dashboard/campaigns/${c.id}#to-check">${plural(n, "comment")} to check on ${c.name}</a> <span class="muted">(${n > 1 ? "oldest: " : ""}${timeLeft(left)})</span>`);
+    items.push({ what: html`<a href="/dashboard/campaigns/${c.id}#to-check">${plural(n, "comment")} to check on ${c.name}</a>`, when: leftShort(left) });
   }
-  return items.filter((i): i is Html => i !== null);
+  return items.filter((i): i is NeedsItem => i !== null);
 }
 
 /** Says the state and changes it. The form sends the state wanted, so a double click or an old tab can't flip it back. */
@@ -438,23 +451,25 @@ export function callsWords(perHour: number): string {
 }
 
 /**
- * First DMs per day over the last 14 days, as small bars: the newest day on the right.
- * Only the last `live` days are drawn; the ones before the campaign could send anything stay blank,
- * so a new campaign doesn't read as two weeks of zeros. The width stays the same so rows line up.
+ * First DMs per day over the last 14 days, as small bars the way the owner's other apps draw them:
+ * grey, the newest day in ink, on the right. Only the last `live` days are drawn; the ones before the
+ * campaign could send anything stay blank, so a new campaign doesn't read as two weeks of zeros.
+ * Nothing is drawn while there is a single day, since one bar says nothing.
  */
 export function dmChart(days: number[], live = days.length): Html {
   const shown = days.slice(days.length - Math.max(1, Math.min(live, days.length)));
+  if (shown.length < 2) return html``;
   const skip = days.length - shown.length;
-  const max = Math.max(...shown);
+  const max = Math.max(1, ...shown);
   const total = shown.reduce((a, b) => a + b, 0);
-  const span = shown.length === days.length ? `last ${days.length} days` : shown.length === 1 ? "since it started today" : `since it started ${shown.length} days ago`;
+  const span = shown.length === days.length ? `last ${days.length} days` : `since it started ${shown.length} days ago`;
   const label = `First DMs per day, ${span}: ${shown.join(", ")} (${total} in all)`;
   const bars = shown.map((n, i) => {
-    const h = max ? Math.max(1, Math.round((n / max) * 18)) : 0;
-    return html`<rect x="${(skip + i) * 6}" y="${20 - h}" width="4" height="${h}" rx="1"></rect>`;
+    const h = Math.max(2, Math.round((n / max) * 24));
+    return html`<rect x="${(skip + i) * 6}" y="${24 - h}" width="4" height="${h}" rx="1"${i === shown.length - 1 ? html` class="now"` : ""}></rect>`;
   });
   const w = days.length * 6 - 2;
-  return html`<svg class="dm-chart" viewBox="0 0 ${w} 20" width="${w}" height="20" role="img" aria-label="${label}"><title>${label}</title><line x1="${skip * 6}" y1="19.5" x2="${w}" y2="19.5"></line>${bars}</svg>`;
+  return html`<svg class="dm-chart" viewBox="0 0 ${w} 24" width="${w}" height="24" role="img" aria-label="${label}"><title>${label}</title>${bars}</svg>`;
 }
 
 /** How many of the chart's 24-hour buckets, counted back from now, end after the campaign could first DM. */
@@ -462,18 +477,29 @@ export function liveDays(start: number, now: number): number {
   return Math.min(CHART_DAYS, Math.max(1, Math.floor((now - start) / DAY) + 1));
 }
 
-/** What the owner needs to decide whether a campaign is still worth having on, in one line. */
-export function recentLine(c: Campaign, postedAt: number | null, recent: CampaignRecent | undefined, now: number, tz: string): Html {
+/**
+ * A campaign's facts, a label and its value on each line: what the owner needs to decide whether it
+ * is still worth having on. Ages are short ("3 d ago"), with the exact time on hover.
+ */
+export function campaignFacts(
+  c: Campaign,
+  o: { postedAt: number | null; recent: CampaignRecent | undefined; now: number; tz: string; caption: string; permalink?: string; shortcuts?: Html },
+): Html {
+  const { postedAt, recent, now, tz } = o;
   const last = recent?.lastComment;
   const text = last?.text ? (last.text.length > 60 ? `${last.text.slice(0, 57).trimEnd()}...` : last.text) : "";
-  const parts = [
-    postedAt ? html`<span>${c.trial ? "Trial" : "Reel"} posted <b>${ago(postedAt, now)}</b></span>` : null,
-    last
-      ? html`<span>Last matching comment <b>${ago(last.at, now)}</b>${text ? html` <span class="muted">"${text}"</span>` : ""}</span>`
-      : html`<span>No matching comment ${now - c.createdAt > KEPT_COMMENTS ? "in 30 days" : "yet"}</span>`,
-    html`<span class="dms"><b>${fmtCount(recent?.dmsLastWeek ?? 0)}</b> ${recent?.dmsLastWeek === 1 ? "DM" : "DMs"} in the last 7 days ${dmChart(recent?.dmsByDay ?? new Array<number>(CHART_DAYS).fill(0), liveDays(Math.max(c.createdAt, postedAt ?? 0), now))}</span>`,
-  ];
-  return html`<p class="small recent">${parts.filter((p) => p !== null)}</p>`;
+  const week = recent?.dmsLastWeek ?? 0;
+  const row = (label: string, value: Html | string, id?: string) => html`<div${id ? html` id="${id}"` : ""}><dt>${label}</dt><dd>${value}</dd></div>`;
+  return html`<dl class="u-card u-facts">
+    ${row("Post", html`<span class="u-wrap">${o.caption}</span>${o.permalink ? html` <a class="u-nw" href="${o.permalink}" rel="noopener noreferrer" target="_blank">Open on Instagram</a>` : ""}`)}
+    ${postedAt ? row("Posted", html`<span title="${fmtTime(postedAt, tz)}">${ageWords(postedAt, now)}</span>`) : ""}
+    ${row("Started", html`<span title="Started ${fmtTime(c.createdAt, tz)}">${dayWords(c.createdAt, now, tz)}</span>`)}
+    ${row("Last comment", last
+      ? html`<span title="${fmtTime(last.at, tz)}">${ageWords(last.at, now)}</span>${text ? html` <span class="muted">"${text}"</span>` : ""}`
+      : now - c.createdAt > KEPT_COMMENTS ? "None in 30 days" : "None yet")}
+    ${row("DMs, 7 days", html`<span class="dms"><b>${fmtCount(week)}</b>${dmChart(recent?.dmsByDay ?? new Array<number>(CHART_DAYS).fill(0), liveDays(Math.max(c.createdAt, postedAt ?? 0), now))}</span>`)}
+    ${o.shortcuts?.value ? row("Shortcuts", o.shortcuts, "shortcuts") : ""}
+  </dl>`;
 }
 
 /** How long comments are kept, so "no matching comment" can say over what period. */
@@ -574,7 +600,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
         ? html`<span class="u-thumb cover" aria-hidden="true">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`
         : html`<span class="u-thumb u-none" aria-hidden="true"></span>`}
       <div class="u-t">
-        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz)}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>${c.trialOf ? html`<span class="u-fact"> trial of ${c.trialOf}</span>` : ""}` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
+        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz)}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>${c.trialOf ? html` <span class="u-fact">trial of ${c.trialOf}</span>` : ""}` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
         ${statusLine(c)}
         ${countsLine(c)}
         ${switched === String(c.id) ? switchedNote(c) : ""}
@@ -594,7 +620,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
       ${s.ig_username ? html`${metaLoadLine(ctx)}${refusalLine(health)}` : ""}
       ${noPermission ? html`<p class="warn small status-note">Views need <code>instagram_manage_insights</code>. <a href="/setup#step-3">Add it in setup</a>, then reconnect.</p>` : ""}
       ${items.length
-        ? section("Needs you", html`<ul class="u-card u-list">${items.map((i) => html`<li class="u-row"><span class="u-mk u-mk-yours" aria-hidden="true"><i></i></span><span class="u-t">${i}</span></li>`)}</ul>`, { id: "needs-you", count: items.length })
+        ? section("Needs you", html`<ul class="u-card u-list">${items.map((i) => html`<li class="u-row"><span class="u-mk u-mk-yours" aria-hidden="true"><i></i></span><span class="u-t"><b>${i.what}</b>${i.when ? html`<span class="u-st">${i.when}</span>` : ""}</span></li>`)}</ul>`, { id: "needs-you", count: items.length })
         : s.ig_username && on.length && !banner.value
           ? html`<p class="u-quiet" id="needs-you">Nothing needs you right now.</p>`
           : ""}

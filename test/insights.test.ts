@@ -35,9 +35,9 @@ describe("post numbers", () => {
     expect(reads()).toBe(1);
 
     const page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("<b>200</b>views");
-    expect(page).toContain("<b>9,000</b>reached");
-    expect(page).toContain("<b>300</b>saves");
+    expect(page).toContain("<span>views</span></span><b>200</b>");
+    expect(page).toContain("<span>reached</span></span><b>9,000</b>");
+    expect(page).toContain("<span>saves</span></span><b>300</b>");
     // One DM from 200 views.
     expect(page).toContain("0.5% of views led to a DM from this campaign");
     expect(page).toContain("From Instagram, updated");
@@ -66,7 +66,7 @@ describe("post numbers", () => {
     await w.sendComment(w.comment("agents", FAN));
     await w.cron();
     const page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("<b>12,345</b>views");
+    expect(page).toContain("<span>views</span></span><b>12,345</b>");
     // One DM from 12,345 views.
     expect(page).toContain("0.0081% of views led to a DM");
   });
@@ -107,7 +107,7 @@ describe("post numbers", () => {
 
     const page = await pageText(`/dashboard/campaigns/${id}`);
     expect(page).toContain("doesn't include <code>instagram_manage_insights</code>");
-    expect(page).toContain("<b>12,345</b>views");
+    expect(page).toContain("<span>views</span></span><b>12,345</b>");
     expect(await pageText("/dashboard")).toContain("Add it in setup");
 
     // A reconnect makes every post due at once.
@@ -155,7 +155,7 @@ describe("the campaigns page", () => {
     // By the post's date, not the campaign's: one on all posts dates from its start, after both posts went up.
     expect(at("All posts campaign")).toBeLessThan(at("Newest campaign"));
     expect(at("Newest campaign")).toBeLessThan(at("Oldest campaign"));
-    expect(page).toContain("Started 2026-11-04");
+    expect(page).toContain('title="Started Nov 4, ');
     // Only the Reel has an image; the other post keeps an empty frame, and the campaign on all posts has none.
     expect(page.match(/<img /g)).toEqual(['<img ']);
     expect(page).toContain('<img src="https://cdn.example.com/reel-cover.jpg"');
