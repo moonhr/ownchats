@@ -108,7 +108,8 @@ describe("Trial Reels", () => {
     const list = await dashboard();
     expect(list).toContain(`<span class="u-id">SF-37</span><a class="u-rl" href="/dashboard/campaigns/${trial}" title="Started `);
     expect(list).toContain(`">Garden plan guide</a><span class="u-pill">Trial</span>`);
-    expect(list).toContain("Trial of sf-9, Posted 3 h ago, no comment yet");
+    expect(list).toContain('<span class="u-pill">Trial</span><span class="u-fact"> trial of sf-9</span>');
+    expect(list).toContain("Posted 3 h ago, no comment yet");
     expect(list).not.toContain('class="pill trial"');
   });
 

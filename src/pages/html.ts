@@ -117,7 +117,7 @@ h2{font-size:17px;font-weight:650;margin:32px 0 12px}h3{font-size:15px;font-weig
 .u-thumb{flex:none;display:block;width:36px;height:64px;border-radius:8px;overflow:hidden;background:var(--card2)}.u-thumb img{display:block;width:100%;height:100%;object-fit:cover}.u-thumb.u-none{background:none}@media (max-width:520px){.u-thumb.u-none{display:none}}
 .u-go{flex:none;color:var(--ink3);font-size:17px}
 .u-counts{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:4px;font-size:13px;color:var(--ink3)}.u-counts b{color:var(--ink);font-weight:650}
-.u-chk{display:inline-block;padding:0 8px;border:1px solid var(--amber);border-radius:999px;font-size:12px;font-weight:650;line-height:20px;color:var(--amber);text-decoration:none;white-space:nowrap;vertical-align:1px;margin-left:8px}.u-chk:hover{background:var(--band)}
+.u-chk{display:inline-block;padding:0 8px;border:1px solid var(--amber);border-radius:999px;font-size:12px;font-weight:650;line-height:20px;color:var(--amber);text-decoration:none;white-space:nowrap;vertical-align:1px;margin-left:8px}.u-chk:hover{background:var(--band)}@media (max-width:520px){.u-chk{position:relative}.u-chk::after{content:"";position:absolute;inset:-11px -4px}}
 .u-mk{flex:none;width:24px;height:24px;display:inline-grid;place-items:center}.u-mk i{box-sizing:border-box;width:14px;height:14px;border-radius:50%}.u-mk-yours i{border:2px solid var(--pencil)}.u-mk-failed i{background:var(--bad)}.u-mk-warn i{border:2px solid var(--amber)}
 .u-empty{margin:0 0 16px;font-size:15px;color:var(--ink3)}.u-card .u-empty{margin:0;padding:12px 16px}
 .u-quiet{margin:0 0 16px;font-size:13px;color:var(--ink3)}
@@ -141,7 +141,7 @@ main>p:not(.status-note):not(.u-quiet):not(.u-empty){margin:0 0 16px}
 /* The switch on a campaign: teal while it runs on its own. */
 button.switch{position:relative;width:44px;min-height:28px;height:28px;padding:0;border:0;border-radius:999px;background:var(--ln2);font-size:0;color:transparent;flex:none}
 button.switch::before{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:var(--card);transition:transform .15s}
-button.switch.on{background:var(--teal)}button.switch.on::before{transform:translateX(16px)}button.switch:hover{background:var(--ink3)}button.switch.on:hover{background:var(--teal)}
+button.switch::after{content:"";position:absolute;inset:-8px 0}button.switch.on{background:var(--teal)}button.switch.on::before{transform:translateX(16px)}button.switch:hover{background:var(--ink3)}button.switch.on:hover{background:var(--teal)}
 @media (max-width:520px){form.switch-form{display:flex;align-items:center;min-height:44px}}
 
 /* Fields: the label over it, 15 (16 on a phone so the page does not zoom). */
@@ -173,7 +173,7 @@ td.num,th.num{text-align:right}table.figures{max-width:480px}
 @media (max-width:520px){table{display:block;overflow-x:auto}}
 
 .pill,.u-pill{display:inline-block;padding:0 8px;border:1px solid var(--ln2);border-radius:999px;font-size:12px;font-weight:400;line-height:20px;color:var(--ink3);white-space:nowrap;vertical-align:1px}
-.u-t .u-pill{margin-left:8px}
+.u-t .u-pill{margin-left:8px}.u-t>b>.u-fact{margin-left:4px}
 .pill.sent,.pill.saved,.pill.received{color:var(--up);border-color:var(--up)}.pill.failed{color:var(--bad);border-color:var(--bad)}.pill.skipped,.pill.queued{color:var(--ink3)}
 .pill.off{color:var(--ink3)}.pill.quiet{color:var(--amber);border-color:var(--amber)}
 

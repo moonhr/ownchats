@@ -531,21 +531,20 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
   /** One line, eight words at most: what the owner most needs to know about the campaign now. */
   const statusLine = (c: Campaign): Html => {
     const r = recent.get(c.id);
-    const trial = c.trial ? (c.trialOf ? `Trial of ${c.trialOf}, ` : "") : "";
     const quiet = quietDays(c, r, now);
     const waitingOnYou = people.get(c.id)?.waitingOnYou ?? 0;
     if (!c.active) {
       return r?.offSince
-        ? html`<span class="u-st" title="Turned off ${dayWords(r.offSince, now, tz)}, at ${fmtTime(r.offSince, tz)}">${trial}Off since ${dayWords(r.offSince, now, tz)}</span>`
-        : html`<span class="u-st">${trial}Off</span>`;
+        ? html`<span class="u-st" title="Turned off ${dayWords(r.offSince, now, tz)}, at ${fmtTime(r.offSince, tz)}">Off since ${dayWords(r.offSince, now, tz)}</span>`
+        : html`<span class="u-st">Off</span>`;
     }
-    if (waitingOnYou) return html`<span class="u-st u-warn">${trial}${plural(waitingOnYou, "person", "people")} waiting on you</span>`;
+    if (waitingOnYou) return html`<span class="u-st u-warn">${plural(waitingOnYou, "person", "people")} waiting on you</span>`;
     if (c.nextPostAfter !== null) return html`<span class="u-st">Waiting for your next post</span>`;
-    if (quiet !== null) return html`<span class="u-st u-warn">${trial}No comment in ${quiet >= 30 && !r?.lastComment ? "30+ days" : plural(quiet, "day")}</span>`;
-    if (r?.lastComment) return html`<span class="u-st">${trial}Last comment ${ageWords(r.lastComment.at, now)}</span>`;
+    if (quiet !== null) return html`<span class="u-st u-warn">No comment in ${quiet >= 30 && !r?.lastComment ? "30+ days" : plural(quiet, "day")}</span>`;
+    if (r?.lastComment) return html`<span class="u-st">Last comment ${ageWords(r.lastComment.at, now)}</span>`;
     const at = postedAt(c);
-    if (at) return html`<span class="u-st">${trial}Posted ${ageWords(at, now)}, no comment yet</span>`;
-    return html`<span class="u-st">${trial}${c.mediaId ? "No comment yet" : "All posts, no comment yet"}</span>`;
+    if (at) return html`<span class="u-st">Posted ${ageWords(at, now)}, no comment yet</span>`;
+    return html`<span class="u-st">${c.mediaId ? "No comment yet" : "All posts, no comment yet"}</span>`;
   };
 
   /** The six counters, compact, only once the campaign has any. */
@@ -575,7 +574,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
         ? html`<span class="u-thumb cover" aria-hidden="true">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`
         : html`<span class="u-thumb u-none" aria-hidden="true"></span>`}
       <div class="u-t">
-        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz)}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
+        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz)}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>${c.trialOf ? html`<span class="u-fact"> trial of ${c.trialOf}</span>` : ""}` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
         ${statusLine(c)}
         ${countsLine(c)}
         ${switched === String(c.id) ? switchedNote(c) : ""}
