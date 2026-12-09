@@ -88,7 +88,7 @@ import { BUSY_PERCENT, currentUsage, paused } from "../throttle";
 import { attachUntakenPost, dismissUntakenPost, untakenPosts, type UntakenPost } from "../nextpost";
 import { deleteSettings, saveSettings, shortcutKeywords, type Settings } from "../settings";
 import { CHART_DAYS, campaignRecent, campaignTotals, deletePerson, failuresSince, findPersonByUsername, listActivity, storedAboutPeople, type ActivityRow, type CampaignRecent } from "../stats";
-import { copyField, fmtCount, fmtDate, fmtTime, html, page, plural, raw, redirect, type Html } from "./html";
+import { copyField, fmtCount, fmtDate, fmtTime, html, page, pageHead, plural, raw, redirect, section, type Html } from "./html";
 import { DAY, HOUR, isTimeZone, MINUTE, timeZoneOf } from "../time";
 
 /** Which post a campaign watches, in a few words. */
@@ -113,7 +113,7 @@ export function videoMarks(c: Campaign, all: Campaign[]): Html {
   const originals = c.trialOf ? all.filter((o) => o.id !== c.id && !o.trial && same(o.videoId, c.trialOf)) : [];
   const original = originals.length === 1 ? originals[0]! : null;
   const copies = !c.trial && c.videoId ? all.filter((t) => t.trial && same(t.trialOf, c.videoId)).sort((a, b) => a.id - b.id) : [];
-  return html`${c.videoId ? html` <span class="muted small">${c.videoId}</span>` : ""}${c.trial
+  return html`${c.trial
     ? html` <span class="pill trial">${c.trialOf ? html`Trial of ${original ? link(original, c.trialOf) : c.trialOf}` : "Trial"}</span>`
     : ""}${copies.length
     ? html` <span class="pill trial">Trialled as ${copies.map((t, i) => html`${i ? ", " : ""}${link(t, t.videoId || t.name)}`)}</span>`
@@ -320,24 +320,24 @@ export async function attachPostForm(ctx: Ctx, request: Request): Promise<Respon
  * A recent post no campaign has, shown in the list with the campaigns: what it is, and its
  * two choices side by side. Attach offers only the campaigns that were waiting when it went up.
  */
-function untakenEntry({ post, waiting }: UntakenPost, tz: string): Html {
+function untakenEntry({ post, waiting }: UntakenPost, now: number, tz: string): Html {
   const asks = waiting.map((c) => (c.anyComment ? `${c.name} (any comment)` : `${c.name} (Comment ${c.keywords[0] ?? ""})`));
-  return html`<div class="card row campaign untaken" id="post-${post.id}">
-    <span class="cover" aria-hidden="true">${post.thumbnailUrl ? html`<img src="${post.thumbnailUrl}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
-    <div class="body">
-      <div class="row"><h3 style="flex:1 1 auto">${postLabel(post)}</h3><span class="pill">No campaign</span></div>
-      <p class="muted small">Posted ${post.permalink ? html`<a href="${post.permalink}" rel="noopener noreferrer" target="_blank">${fmtTime(post.timestamp, tz)}</a>` : fmtTime(post.timestamp, tz)}. No campaign attached to it.</p>
+  const why = "Its comments so far get their DM too";
+  return html`<li class="u-row untaken" id="post-${post.id}">
+    <span class="u-thumb" aria-hidden="true">${post.thumbnailUrl ? html`<img src="${post.thumbnailUrl}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+    <div class="u-t">
+      <b>${postLabel(post)}</b>
+      <span class="u-st" title="${fmtTime(post.timestamp, tz)}">Posted ${post.permalink ? html`<a href="${post.permalink}" rel="noopener noreferrer" target="_blank">${ageWords(post.timestamp, now)}</a>` : ageWords(post.timestamp, now)}, no campaign</span>
       <div class="row choices">
         <form method="post" action="/dashboard/posts/attach" class="row">
           <input type="hidden" name="media_id" value="${post.id}">
           ${waiting.length > 1
-            ? html`<select name="campaign_id" aria-label="Campaign">${waiting.map((c, i) => html`<option value="${c.id}">${asks[i]}</option>`)}</select><button class="small">Attach</button>`
-            : html`<input type="hidden" name="campaign_id" value="${waiting[0]!.id}"><button class="small">Attach to ${asks[0]}</button>`}
+            ? html`<select name="campaign_id" aria-label="Campaign">${waiting.map((c, i) => html`<option value="${c.id}">${asks[i]}</option>`)}</select><button title="${why}">Attach</button>`
+            : html`<input type="hidden" name="campaign_id" value="${waiting[0]!.id}"><button title="${why}">Attach to ${asks[0]}</button>`}
         </form>
-        <form method="post" action="/dashboard/posts/dismiss"><input type="hidden" name="media_id" value="${post.id}"><button class="secondary small">Not for a campaign</button></form>
+        <form method="post" action="/dashboard/posts/dismiss"><input type="hidden" name="media_id" value="${post.id}"><button>Not for a campaign</button></form>
       </div>
-      <p class="hint">Attach if it is that campaign's post: comments already on it get their DM too. Otherwise, it is not for a campaign.</p>
-    </div></div>`;
+    </div></li>`;
 }
 
 export async function switchCampaign(ctx: Ctx, request: Request, id: number): Promise<Response> {
@@ -361,6 +361,22 @@ export function ago(ms: number, now: number): string {
   if (d < HOUR) return `${plural(Math.floor(d / MINUTE), "minute")} ago`;
   if (d < DAY) return `${plural(Math.floor(d / HOUR), "hour")} ago`;
   return `${plural(Math.floor(d / DAY), "day")} ago`;
+}
+
+/** An age in the short form the owner's other apps use: "just now", "25 min ago", "3 h ago", "2 d ago". */
+export function ageWords(ms: number, now: number): string {
+  const d = Math.max(0, now - ms);
+  if (d < MINUTE) return "just now";
+  if (d < HOUR) return `${Math.floor(d / MINUTE)} min ago`;
+  if (d < DAY) return `${Math.floor(d / HOUR)} h ago`;
+  return `${Math.floor(d / DAY)} d ago`;
+}
+
+/** A count as the list shows it: in full up to 9,999, then 12K and 1.2M. */
+export function compact(n: number): string {
+  if (n < 10_000) return fmtCount(n);
+  if (n < 1_000_000) return `${Math.round(n / 1000)}K`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
 /** The list's order: newest post first, whether the campaign is on or off, so a switch never moves a row. */
@@ -447,7 +463,7 @@ export function liveDays(start: number, now: number): number {
 }
 
 /** What the owner needs to decide whether a campaign is still worth having on, in one line. */
-function recentLine(c: Campaign, postedAt: number | null, recent: CampaignRecent | undefined, now: number, tz: string): Html {
+export function recentLine(c: Campaign, postedAt: number | null, recent: CampaignRecent | undefined, now: number, tz: string): Html {
   const last = recent?.lastComment;
   const text = last?.text ? (last.text.length > 60 ? `${last.text.slice(0, 57).trimEnd()}...` : last.text) : "";
   const parts = [
@@ -503,60 +519,92 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
   };
   // The row just switched stays in view even when it no longer fits the filter, so the switch visibly did something.
   const shown = campaigns.filter((c) => matches[show](c) || switched === String(c.id));
-  const chips = html`<nav class="chips small" aria-label="Show">${SHOWS.map((f) => {
+  const tabs = html`<nav class="u-tabs" aria-label="Show">${SHOWS.map((f) => {
     const n = campaigns.filter(matches[f]).length;
+    const href = `/dashboard${f === "all" ? "" : `?show=${f}`}`;
+    const cls = `u-tab${f === show ? " u-on" : ""}${n ? "" : " u-zero"}`;
     return f === show
-      ? html`<a class="chip current" aria-current="page" href="/dashboard${f === "all" ? "" : `?show=${f}`}">${SHOW_LABEL[f]} (${n})</a>`
-      : html`<a class="chip" href="/dashboard${f === "all" ? "" : `?show=${f}`}">${SHOW_LABEL[f]} (${n})</a>`;
+      ? html`<a class="${cls}" aria-current="page" href="${href}">${SHOW_LABEL[f]} <span class="u-tc">${n}</span></a>`
+      : html`<a class="${cls}" href="${href}">${SHOW_LABEL[f]} <span class="u-tc">${n}</span></a>`;
   })}</nav>`;
 
-  const card = (c: Campaign) => {
+  /** One line, eight words at most: what the owner most needs to know about the campaign now. */
+  const statusLine = (c: Campaign): Html => {
+    const r = recent.get(c.id);
+    const trial = c.trial ? (c.trialOf ? `Trial of ${c.trialOf}, ` : "") : "";
+    const quiet = quietDays(c, r, now);
+    const waitingOnYou = people.get(c.id)?.waitingOnYou ?? 0;
+    if (!c.active) {
+      return r?.offSince
+        ? html`<span class="u-st" title="Turned off ${dayWords(r.offSince, now, tz)}, at ${fmtTime(r.offSince, tz)}">${trial}Off since ${dayWords(r.offSince, now, tz)}</span>`
+        : html`<span class="u-st">${trial}Off</span>`;
+    }
+    if (waitingOnYou) return html`<span class="u-st u-warn">${trial}${plural(waitingOnYou, "person", "people")} waiting on you</span>`;
+    if (c.nextPostAfter !== null) return html`<span class="u-st">Waiting for your next post</span>`;
+    if (quiet !== null) return html`<span class="u-st u-warn">${trial}No comment in ${quiet >= 30 && !r?.lastComment ? "30+ days" : plural(quiet, "day")}</span>`;
+    if (r?.lastComment) return html`<span class="u-st">${trial}Last comment ${ageWords(r.lastComment.at, now)}</span>`;
+    const at = postedAt(c);
+    if (at) return html`<span class="u-st">${trial}Posted ${ageWords(at, now)}, no comment yet</span>`;
+    return html`<span class="u-st">${trial}${c.mediaId ? "No comment yet" : "All posts, no comment yet"}</span>`;
+  };
+
+  /** The six counters, compact, only once the campaign has any. */
+  const countsLine = (c: Campaign): Html | string => {
     const n = counts.get(c.id);
     const p = people.get(c.id);
-    const views = c.mediaId ? stats.get(c.mediaId)?.views : undefined;
+    const answered = (p?.answeredAutomatically ?? 0) + (p?.answeredByHand ?? 0);
+    const all: Array<[number, string, boolean, string?]> = [
+      [p?.asked ?? 0, "asked", true],
+      [answered, "answered", true, p?.answeredByHand ? `${p.answeredAutomatically} by OwnChats, ${p.answeredByHand} by hand` : undefined],
+      [p?.tapped ?? 0, "tapped", !!c.openingButton],
+      [n?.linksSent ?? 0, "got the link", true],
+      [n?.clicks ?? 0, "clicked", clicksOn || !!n?.clicks],
+      [n?.emails ?? 0, "gave their email", c.emailMode !== "none" || !!n?.emails],
+    ];
+    const shown = all.filter(([, , on]) => on);
+    if (!shown.some(([v]) => v > 0)) return "";
+    return html`<span class="u-counts">${shown.map(([v, label, , tip]) => html`<span${tip ? html` title="${tip}"` : ""}><b>${compact(v)}</b> ${label}</span>`)}</span>`;
+  };
+
+  const row = (c: Campaign) => {
     // Instagram's cover image for the post: the Reel's first frame unless another cover was chosen. Kept fresh by the hourly post list.
     const cover = c.mediaId ? stats.get(c.mediaId)?.thumbnailUrl : null;
-    const justSwitched = switched === String(c.id);
-    const quiet = quietDays(c, recent.get(c.id), now);
-    return html`<div class="card row campaign${c.active ? "" : " off"}" id="c-${c.id}">
-      <a class="cover" href="/dashboard/campaigns/${c.id}" aria-hidden="true" tabindex="-1">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</a>
-      <div class="body">
-      <div class="row"><h3 style="flex:1 1 280px"><a href="/dashboard/campaigns/${c.id}">${titleBeside(c)}</a>${videoMarks(c, all)}</h3>${c.active ? "" : html`<span class="pill off" title="${recent.get(c.id)?.offSince ? `Turned off ${dayWords(recent.get(c.id)!.offSince!, now, tz)}, at ${fmtTime(recent.get(c.id)!.offSince, tz)}` : "Off"}">Off</span>`}${quiet !== null ? html`<span class="pill quiet">No comment in ${quiet >= 30 && !recent.get(c.id)?.lastComment ? "30+ days" : plural(quiet, "day")}</span>` : ""}<span class="muted small" title="Started ${fmtTime(c.createdAt, tz)}">Started ${dayWords(c.createdAt, now, tz)}</span>
-        ${campaignSwitch(c, c.active ? campaignCalls(c, postedAt(c), now) : null, show)}</div>
-      ${justSwitched ? switchedNote(c) : ""}
-      ${recentLine(c, postedAt(c), recent.get(c.id), now, tz)}
-      <p class="muted small">${askLine(c)}</p>
-      ${p?.waitingOnYou ? html`<p class="small"><a class="warn" href="/dashboard/campaigns/${c.id}#to-check">Waiting on you: ${p.waitingOnYou}</a></p>` : ""}
-      ${missed.get(c.id)?.length
-        ? html`<p class="small"><a class="warn" href="/dashboard/campaigns/${c.id}#to-check">${plural(missed.get(c.id)!.length, "comment")} to check</a></p>`
-        : ""}
-      <p class="small funnel">
-        ${views !== undefined ? html`<span><b>${fmtCount(views)}</b> views</span>` : ""}
-        <span><b>${fmtCount(p?.asked ?? 0)}</b> asked</span>
-        <span title="${p?.answeredByHand ? `${p.answeredAutomatically} by OwnChats, ${p.answeredByHand} by hand` : "by OwnChats"}"><b>${fmtCount((p?.answeredAutomatically ?? 0) + (p?.answeredByHand ?? 0))}</b> answered${p?.answeredByHand ? html` <span class="muted">(${p.answeredByHand} by hand)</span>` : ""}</span>
-        ${c.openingButton ? html`<span><b>${fmtCount(p?.tapped ?? 0)}</b> tapped</span>` : ""}
-        <span><b>${fmtCount(n?.linksSent ?? 0)}</b> got the link</span>
-        ${clicksOn || n?.clicks ? html`<span><b>${fmtCount(n?.clicks ?? 0)}</b> clicked</span>` : ""}
-        ${c.emailMode !== "none" || n?.emails ? html`<span><b>${fmtCount(n?.emails ?? 0)}</b> gave their email</span>` : ""}
-      </p></div></div>`;
+    const toCheck = missed.get(c.id)?.length ?? 0;
+    return html`<li class="u-row u-open campaign${c.active ? "" : " u-off"}" id="c-${c.id}">
+      ${c.mediaId
+        ? html`<span class="u-thumb cover" aria-hidden="true">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`
+        : html`<span class="u-thumb u-none" aria-hidden="true"></span>`}
+      <div class="u-t">
+        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
+        ${statusLine(c)}
+        ${countsLine(c)}
+        ${switched === String(c.id) ? switchedNote(c) : ""}
+      </div>
+      ${campaignSwitch(c, c.active ? campaignCalls(c, postedAt(c), now) : null, show)}
+    </li>`;
   };
+
+  const connected = s.ig_username
+    ? html`<span title="Last webhook: ${fmtTime(Number(s.last_webhook_at), tz) || "none yet"}. Last check for missed comments: ${fmtTime(Number(s.last_poll_at), tz) || "none yet"}.">Connected to Instagram as @${s.ig_username}.</span>${s.time_zone ? "" : html` Times are in UTC: <a href="/dashboard/settings#time-zone">choose your time zone</a>.`}`
+    : "";
 
   return page(
     "OwnChats",
     html`${banner}
-      <div class="row"><h1 style="flex:1">Campaigns</h1><a class="button" href="/dashboard/campaigns/new">New campaign</a></div>
+      ${pageHead("Campaigns", { fact: connected, buttons: html`<a class="button primary" href="/dashboard/campaigns/new">New campaign</a>` })}
+      ${s.ig_username ? html`${metaLoadLine(ctx)}${refusalLine(health)}` : ""}
+      ${noPermission ? html`<p class="warn small status-note">Views need <code>instagram_manage_insights</code>. <a href="/setup#step-3">Add it in setup</a>, then reconnect.</p>` : ""}
       ${items.length
-        ? html`<div class="card notice" id="needs-you"><h3>Needs you</h3><ul class="small" style="margin:0;padding-left:18px">${items.map((i) => html`<li>${i}</li>`)}</ul></div>`
+        ? section("Needs you", html`<ul class="u-card u-list">${items.map((i) => html`<li class="u-row"><span class="u-mk u-mk-yours" aria-hidden="true"><i></i></span><span class="u-t">${i}</span></li>`)}</ul>`, { id: "needs-you", count: items.length })
         : s.ig_username && on.length && !banner.value
-          ? html`<p class="ok small" id="needs-you">Nothing needs you right now.</p>`
+          ? html`<p class="u-quiet" id="needs-you">Nothing needs you right now.</p>`
           : ""}
-      ${s.ig_username ? html`<p class="muted small"><span title="Last webhook: ${fmtTime(Number(s.last_webhook_at), tz) || "none yet"}. Last check for missed comments: ${fmtTime(Number(s.last_poll_at), tz) || "none yet"}.">Connected to Instagram as @${s.ig_username}.</span>${s.time_zone ? "" : html` Times are in UTC: <a href="/dashboard/settings#time-zone">choose your time zone</a>.`}</p>${metaLoadLine(ctx)}${refusalLine(health)}` : ""}
-      ${noPermission ? html`<p class="warn small">Instagram shares each post's views once your Meta login configuration includes <code>instagram_manage_insights</code>. <a href="/setup#step-3">Add it in setup</a>, then reconnect.</p>` : ""}
-      ${untaken.length ? html`<div id="no-campaign">${untaken.map((u) => untakenEntry(u, tz))}</div>` : ""}
-      ${campaigns.length === 0 ? html`<div class="card"><p>No campaigns yet. Create one: a keyword, the post it watches, and the link to send.</p></div>` : ""}
-      ${campaigns.length ? html`<div class="row list-head"><p class="muted small" style="flex:1;margin:0">${on.length} of ${plural(campaigns.length, "campaign")} on.</p>${chips}</div>` : ""}
-      ${campaigns.length && !shown.length ? html`<p class="muted">No campaign is ${show === "quiet" ? "quiet: every campaign that is on had a matching comment in the last 7 days" : show}.</p>` : ""}
-      ${shown.map(card)}
+      ${untaken.length ? section("No campaign", html`<ul class="u-card u-list">${untaken.map((u) => untakenEntry(u, now, tz))}</ul>`, { id: "no-campaign", count: untaken.length }) : ""}
+      ${campaigns.length === 0
+        ? html`<p class="u-empty">No campaigns yet.</p>`
+        : html`<section class="u-sec" id="campaigns">${tabs}${shown.length
+            ? html`<ul class="u-card u-list">${shown.map(row)}</ul>`
+            : html`<p class="u-empty">${show === "quiet" ? "No campaign is quiet." : `No campaign is ${show}.`}</p>`}</section>`}
       <script>${raw(KEEP_SCROLL)}</script>`,
     { nav: "campaigns", apps: ctx.env.APP_SWITCHER },
   );
@@ -575,12 +623,12 @@ function mediaPicker(media: Media[], current: Campaign | null, tz: string, input
     <label class="inline"><input type="radio" name="media_id" value="${NEXT_POST}" ${selected === NEXT_POST ? "checked" : ""} data-label="">
       <span>The next post you publish ${waitingSince !== null ? html`<span class="muted small">waiting since ${fmtTime(waitingSince, tz)}</span>` : ""}</span></label>
     ${options.map(
-      (m) => html`<label class="inline"><input type="radio" name="media_id" value="${m.id}" ${selected === m.id ? "checked" : ""} data-label="${postLabel(m)}">
-        ${m.thumbnailUrl ? html`<img src="${m.thumbnailUrl}" alt="" width="40" height="40" style="object-fit:cover;border-radius:4px">` : ""}
+      (m) => html`<label class="inline u-postpick"><input type="radio" name="media_id" value="${m.id}" ${selected === m.id ? "checked" : ""} data-label="${postLabel(m)}">
+        ${m.thumbnailUrl ? html`<img src="${m.thumbnailUrl}" alt="" width="40" height="40">` : ""}
         <span>${postLabel(m)} <span class="muted small">${m.timestamp ? fmtTime(m.timestamp, tz) : ""}</span></span></label>`,
     )}
     <input type="hidden" name="media_label" value="${input?.mediaLabel ?? current?.mediaLabel ?? ""}">
-    <p class="hint">With all posts, use a keyword you don't use for anything else. With the next post, set the campaign up before you post: within a minute of posting, OwnChats attaches it to the first post you publish after saving whose caption asks for the keyword ("Comment AGENTS"), and answers the comments that came in before that. Already posted? Pick the post from the list instead.</p>
+    <details class="u-fold"><summary>How it works</summary><p class="hint">With all posts, use a keyword you don't use for anything else. With the next post, set the campaign up before you post: within a minute of posting, OwnChats attaches it to the first post you publish after saving whose caption asks for the keyword ("Comment AGENTS"), and answers the comments that came in before that. Already posted? Pick the post from the list instead.</p></details>
     <script>document.addEventListener('change',e=>{if(e.target.name==='media_id'){document.querySelector('[name=media_label]').value=e.target.dataset.label||''}})</script>`;
 }
 
@@ -603,9 +651,9 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
   const links = [...v.links, { label: "", url: "" }, { label: "", url: "" }, { label: "", url: "" }].slice(0, 3);
   return page(
     current ? `Edit ${current.name}` : "New campaign",
-    html`<h1>${current ? `Edit "${current.name}"` : "New campaign"}</h1>
+    html`${pageHead(current ? `Edit ${titleBeside(current)}` : "New campaign")}
       ${errors.length ? html`<div class="card errors"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>` : ""}
-      <p class="muted">Every message below is yours to edit. Write <code>{name}</code> for the person's Instagram name (their username when Meta doesn't share the name) or <code>{username}</code> for their username.</p>
+      <details class="u-fold"><summary>Names in messages</summary><details class="u-fold"><summary>How it works</summary><p class="hint">Every message below is yours to edit. Write <code>{name}</code> for the person's Instagram name (their username when Meta doesn't share the name) or <code>{username}</code> for their username.</p></details></details>
       ${current || input
         ? ""
         : html`<div class="card"><h3>Start from</h3>
@@ -618,14 +666,14 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
         <div class="card">
           <label for="name">Name</label><input id="name" name="name" type="text" value="${v.name}" placeholder="Agents library" required>
           <label for="video_id">Video id (optional)</label><input id="video_id" name="video_id" type="text" value="${v.videoId}" maxlength="40" placeholder="SF-14">
-          <p class="hint">The id of the video this campaign is for, in your own numbering. Served as <code>video_id</code> in <code>GET /api/campaigns</code>, so your other tools can link the video to its campaign without reading the name.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">The id of the video this campaign is for, in your own numbering. Served as <code>video_id</code> in <code>GET /api/campaigns</code>, so your other tools can link the video to its campaign without reading the name.</p></details>
           <label class="inline"><input type="checkbox" name="trial" ${checked(v.trial)}> Trial Reel: the post is a trial, shown to people who don't follow you first</label>
           <label for="trial_of">Trial of (optional)</label><input id="trial_of" name="trial_of" type="text" value="${v.trialOf}" maxlength="40" placeholder="SF-9">
-          <p class="hint">For a trial copy of an earlier video: that video's id. Instagram doesn't tell OwnChats which posts are trials, so it shows only what you say here or through the API.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">For a trial copy of an earlier video: that video's id. Instagram doesn't tell OwnChats which posts are trials, so it shows only what you say here or through the API.</p></details>
           <label for="keywords">Keyword</label><input id="keywords" name="keywords" type="text" value="${v.keywords.join(", ")}" placeholder="AGENTS, AGENT">
-          <p class="hint">Separate extra spellings with commas. Matching ignores case and needs the whole word: AGENTS matches "agents!" but not "agentsmith". A space also matches a hyphen, so SET UP matches "set-up" but not "setup".${shortcuts.length
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Separate extra spellings with commas. Matching ignores case and needs the whole word: AGENTS matches "agents!" but not "agentsmith". A space also matches a hyphen, so SET UP matches "set-up" but not "setup".${shortcuts.length
             ? html` On one post, or the next post, it also answers your <a href="/dashboard/settings#shortcuts">shortcut keywords</a> (${shortcuts.join(", ")}); no need to add them here.`
-            : ""}</p>
+            : ""}</p></details>
           <label class="inline"><input type="checkbox" name="any_comment" ${checked(v.anyComment)}> Any comment: answer every comment on the chosen post, keyword or not</label>
           ${mediaProblem ? html`<p class="warn small">Could not load your posts: ${mediaProblem}</p>` : ""}
           ${mediaPicker(media, current, timeZoneOf(ctx.settings), input)}
@@ -634,13 +682,13 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
           <h3>Public reply under the comment</h3>
           <label for="public_replies">Reply variants, one per line</label>
           <textarea id="public_replies" name="public_replies" rows="4">${v.publicReplies.join("\n")}</textarea>
-          <p class="hint">One is picked at random each time, never the same twice in a row: identical replies on a busy post can get your comments limited. Leave empty for no public reply.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">One is picked at random each time, never the same twice in a row: identical replies on a busy post can get your comments limited. Leave empty for no public reply.</p></details>
         </div>
         <div class="card">
           <h3>First DM</h3>
           <label for="opening_text">Message</label><textarea id="opening_text" name="opening_text">${v.openingText}</textarea>
           <label for="opening_button">Button label</label><input id="opening_button" name="opening_button" type="text" value="${v.openingButton}" maxlength="20">
-          <p class="hint">Instagram lets you send one DM per comment until the person answers. The tap counts as an answer, so the next message can follow. Leave the label empty to send the next step (the link, or the email question) as the first DM.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Instagram lets you send one DM per comment until the person answers. The tap counts as an answer, so the next message can follow. Leave the label empty to send the next step (the link, or the email question) as the first DM.</p></details>
         </div>
         <div class="card">
           <h3>Follow check</h3>
@@ -649,7 +697,7 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
             : ""}
           <label class="inline"><input type="checkbox" name="follow_check" ${checked(v.followCheck)}> Ask people to follow you before they get the link</label>
           <p class="warn small">Not recommended. Meta's <a href="https://transparency.meta.com/policies/community-standards/spam/" rel="noopener noreferrer" target="_blank">spam policy</a> doesn't allow requiring people to follow you to get access to specific content, so this can put your account at risk.</p>
-          <p class="hint">After the tap, OwnChats asks Instagram whether the person follows you. If they do, the link (or the email question) comes next. If not, they get the message below with a button to tap once they follow. A tap that still shows no follow gets the second message, and the tap after that gets the link either way. If Instagram doesn't answer, the link goes out. Needs the button above: Instagram only says whether someone follows you after they tap or write.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">After the tap, OwnChats asks Instagram whether the person follows you. If they do, the link (or the email question) comes next. If not, they get the message below with a button to tap once they follow. A tap that still shows no follow gets the second message, and the tap after that gets the link either way. If Instagram doesn't answer, the link goes out. Needs the button above: Instagram only says whether someone follows you after they tap or write.</p></details>
           <label for="follow_prompt">When they don't follow</label><textarea id="follow_prompt" name="follow_prompt">${v.followPrompt}</textarea>
           <label for="follow_reask">When they tap but still don't follow (sent once)</label><textarea id="follow_reask" name="follow_reask">${v.followReask}</textarea>
           <label for="follow_button">Button label</label><input id="follow_button" name="follow_button" type="text" value="${v.followButton}" maxlength="20">
@@ -658,54 +706,54 @@ async function campaignForm(ctx: Ctx, current: Campaign | null, input?: Campaign
           <h3>Link</h3>
           <label for="link_text">Message with the link</label><textarea id="link_text" name="link_text">${v.linkText}</textarea>
           ${links.map(
-            (l, i) => html`<div class="row" style="align-items:flex-end">
-              <div style="flex:2;min-width:220px"><label for="link_url_${i}">${i === 0 ? "Link" : `Link ${i + 1} (optional)`}</label>
+            (l, i) => html`<div class="u-linkrow">
+              <div><label for="link_url_${i}">${i === 0 ? "Link" : `Link ${i + 1} (optional)`}</label>
                 <input id="link_url_${i}" name="link_url_${i}" type="url" value="${l.url}" placeholder="https://" ${i === 0 ? "required" : ""}></div>
-              <div style="flex:1;min-width:140px"><label for="link_label_${i}">Button label</label>
+              <div><label for="link_label_${i}">Button label</label>
                 <input id="link_label_${i}" name="link_label_${i}" type="text" value="${l.label}" maxlength="20" placeholder="${i === 0 ? DEFAULTS.linkLabel : ""}"></div></div>`,
           )}
           <p class="hint">Up to three links. With button labels they show as buttons under the message; leave every label empty to put the links in the message instead.</p>
           <label for="link_title">What the first link leads to (optional)</label><input id="link_title" name="link_title" type="text" value="${v.linkTitle}" maxlength="200" placeholder="Turn YouTube videos into Claude skills">
-          <p class="hint">Its title, as written on it. Shown on its own line under the link message when there is one link, and sent with each new email to your <a href="/dashboard/settings#webhook">lead webhook</a> as <code>campaign.link_title</code>, with the person's link as <code>campaign.link</code>, so an email can deliver it by name.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Its title, as written on it. Shown on its own line under the link message when there is one link, and sent with each new email to your <a href="/dashboard/settings#webhook">lead webhook</a> as <code>campaign.link_title</code>, with the person's link as <code>campaign.link</code>, so an email can deliver it by name.</p></details>
         </div>
         <div class="card">
           <h3>Email</h3>
           ${mode("none", "Link only", "no email ask")}
           ${mode("optional", "Link plus optional email", "the link comes right away, and once they open it, a message invites them to reply with their email")}
           ${mode("first", "Email first", "ask for the email, re-ask once, then send the link either way")}
-          <h3 style="margin-top:16px">Link plus optional email</h3>
+          <h3>Link plus optional email</h3>
           <label for="optional_prompt">Email ask</label><textarea id="optional_prompt" name="optional_prompt">${v.optionalPrompt}</textarea>
-          <p class="hint">Say what people will receive. Sent as its own message when they first open the link, within 24 hours of their tap. Without the first DM's button, or with click counting off, it goes under the link instead. Replies that aren't an email are left alone: no re-ask.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Say what people will receive. Sent as its own message when they first open the link, within 24 hours of their tap. Without the first DM's button, or with click counting off, it goes under the link instead. Replies that aren't an email are left alone: no re-ask.</p></details>
           <label for="optional_thanks">Reply once the email is saved</label><textarea id="optional_thanks" name="optional_thanks">${v.optionalThanks}</textarea>
           <p class="hint">Leave empty to say nothing.</p>
           <label for="optional_thanks_button">Button under that reply</label><input id="optional_thanks_button" name="optional_thanks_button" type="text" value="${v.optionalThanksButton}" maxlength="20" placeholder="${DEFAULTS.optionalThanksButton}">
           <p class="hint">Opens your <a href="/privacy">privacy page</a>. Leave empty for no button.</p>
-          <h3 style="margin-top:16px">Email first</h3>
+          <h3>Email first</h3>
           <label for="email_prompt">Question</label><textarea id="email_prompt" name="email_prompt">${v.emailPrompt}</textarea>
           <p class="hint">Say what people will receive.</p>
           <label for="email_reask">Reply when the answer isn't an email (sent once)</label><textarea id="email_reask" name="email_reask">${v.emailReask}</textarea>
           <label for="email_thanks">Message with the link once the email is saved</label><textarea id="email_thanks" name="email_thanks">${v.emailThanks}</textarea>
           <p class="hint">Leave empty to use the link message above. After a second answer that isn't an email, the link is sent anyway with the link message.</p>
-          <p class="hint">Anti-spam laws ask the line people answer to say what they'll get, who you are, where to find your mailing address,
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Anti-spam laws ask the line people answer to say what they'll get, who you are, where to find your mailing address,
             and that they can unsubscribe. The defaults say what they'll get and that they can unsubscribe. They don't name you or link your address:
             the DM comes from your own account, and the thank-you's button opens your <a href="/privacy">privacy page</a>, which shows your name and address
             ${s.sender_name && s.sender_address ? "from Settings" : html`once you add them under <a href="/dashboard/settings#sender">Settings</a>`}.
-            Check the rules where you and your audience live, and add to the wording if they ask for more.</p>
-          <h3 style="margin-top:16px">Consent</h3>
+            Check the rules where you and your audience live, and add to the wording if they ask for more.</p></details>
+          <h3>Consent</h3>
           <label for="consent_text">Wording saved with each email</label><textarea id="consent_text" name="consent_text" placeholder="Leave empty to save the question they answered">${v.consentText}</textarea>
           <p class="hint">Stored with every lead, with the date, as the record of what they agreed to.</p>
           <label for="email_tag">Email tag (optional)</label><input id="email_tag" name="email_tag" type="text" value="${v.emailTag}" maxlength="100" placeholder="setupGuide">
-          <p class="hint">Sent with each new email to your <a href="/dashboard/settings#webhook">lead webhook</a> as <code>campaign.email_tag</code>, so your email tool can start the right sequence. Leave empty for none.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Sent with each new email to your <a href="/dashboard/settings#webhook">lead webhook</a> as <code>campaign.email_tag</code>, so your email tool can start the right sequence. Leave empty for none.</p></details>
         </div>
         <div class="card">
           <label class="inline"><input type="checkbox" name="dm_keyword" ${checked(v.dmKeyword)}> Also answer the keyword when someone sends it by DM</label>
           <label class="inline"><input type="checkbox" name="active" ${checked(v.active)}> Campaign is on</label>
-          <p><button>${current ? "Save" : "Create campaign"}</button> <a href="${current ? `/dashboard/campaigns/${current.id}` : "/dashboard"}">Cancel</a></p>
+          <p class="row"><button class="primary">${current ? "Save" : "Create campaign"}</button><a class="button" href="${current ? `/dashboard/campaigns/${current.id}` : "/dashboard"}">Cancel</a></p>
         </div>
       </form>
       ${current
         ? html`<form method="post" action="/dashboard/campaigns/${current.id}/delete" onsubmit="return confirm('Delete this campaign? Its emails stay in Leads.')">
-            <button class="danger">Delete campaign</button></form>`
+            <button>Delete campaign</button></form>`
         : ""}`,
     { nav: "campaigns", apps: ctx.env.APP_SWITCHER },
   );
@@ -775,7 +823,7 @@ export const KIND_LABEL: Record<string, string> = {
 const deletedName = (id: number) => `deleted campaign ${Math.abs(id)}`;
 
 export function activityTable(rows: ActivityRow[], names: Map<number, string>, tz: string): Html {
-  if (!rows.length) return html`<p class="muted">Nothing yet.</p>`;
+  if (!rows.length) return html`<p class="u-empty">Nothing yet.</p>`;
   return html`<table><thead><tr><th>When</th><th>What</th><th>Result</th><th>Who</th><th>Why</th></tr></thead><tbody>
     ${rows.map(
       (r) => html`<tr><td class="small">${fmtTime(r.at, tz)}</td>
@@ -797,15 +845,17 @@ export async function activityPage(ctx: Ctx, url: URL): Promise<Response> {
   });
   const names = new Map((await listCampaigns(ctx.db)).map((c) => [c.id, c.name]));
   const tab = (key: string, label: string) =>
-    key === filter ? html`<b>${label}</b>` : html`<a href="/dashboard/activity?show=${key}">${label}</a>`;
+    key === filter
+      ? html`<a class="u-tab u-on" aria-current="page" href="/dashboard/activity?show=${key}">${label}</a>`
+      : html`<a class="u-tab" href="/dashboard/activity?show=${key}">${label}</a>`;
   const last = rows[rows.length - 1];
   return page(
     "Activity",
-    html`${healthBanner(ctx)}<h1>Activity</h1>
-      <p class="row">${tab("matched", "Campaign activity")} ${tab("failed", "Failures")} ${tab("all", "Everything, including comments with no keyword")}</p>
+    html`${healthBanner(ctx)}${pageHead("Activity")}
+      <nav class="u-tabs" aria-label="Show">${tab("matched", "Campaign activity")}${tab("failed", "Failures")}${tab("all", "Everything")}</nav>
       ${activityTable(rows, names, timeZoneOf(ctx.settings))}
-      ${rows.length === 100 && last ? html`<p><a href="/dashboard/activity?show=${filter}&before=${last.id}">Older</a></p>` : ""}`,
-    { nav: "activity", apps: ctx.env.APP_SWITCHER },
+      ${rows.length === 100 && last ? html`<p class="row"><a class="button" href="/dashboard/activity?show=${filter}&before=${last.id}">Older</a></p>` : ""}`,
+    { nav: "activity", apps: ctx.env.APP_SWITCHER, wide: true },
   );
 }
 
@@ -814,24 +864,23 @@ export async function leadsPage(ctx: Ctx, message = ""): Promise<Response> {
   const tz = timeZoneOf(ctx.settings);
   return page(
     "Leads",
-    html`<div class="row"><h1 style="flex:1">Leads</h1><a class="button secondary" href="/dashboard/leads.csv">Download CSV</a></div>
+    html`${pageHead("Leads", { fact: html`For Google Sheets, make a live link in <a href="/dashboard/settings#sheets">Settings</a>`, buttons: html`<a class="button" href="/dashboard/leads.csv">Download CSV</a>` })}
       ${message ? html`<div class="card">${message}</div>` : ""}
-      <p class="muted">For Google Sheets, create a live link under <a href="/dashboard/settings">Settings</a>.</p>
       ${leads.length === 0
-        ? html`<p class="muted">No emails yet.</p>`
+        ? html`<p class="u-empty">No emails yet.</p>`
         : html`<table><thead><tr><th>Email</th><th>Instagram</th><th>Campaign</th><th>When</th><th></th></tr></thead><tbody>
           ${leads.map(
             (l) => html`<tr><td>${l.email}</td><td>${l.username ? `@${l.username}` : ""}</td><td>${l.campaign_name ?? "deleted campaign"}</td>
               <td class="small">${fmtTime(l.consented_at, tz)}</td>
               <td><form method="post" action="/dashboard/people/delete" onsubmit="return confirm('Delete everything stored about this person?')">
-                <input type="hidden" name="ig_user_id" value="${l.ig_user_id}"><button class="secondary small">Delete</button></form></td></tr>`,
+                <input type="hidden" name="ig_user_id" value="${l.ig_user_id}"><button>Delete</button></form></td></tr>`,
           )}</tbody></table>`}
       ${leads.length === 500 ? html`<p class="muted">Showing the newest 500. The CSV has all of them.</p>` : ""}
-      <h2>Delete someone's data</h2>
       <form method="post" action="/dashboard/people/delete" class="card">
+        <h3>Delete someone's data</h3>
         <label for="username">Instagram username</label><input id="username" name="username" type="text" placeholder="@username">
         <p class="hint">Use it when someone asks for their data to be deleted. It first shows what OwnChats stores about them, and deletes nothing until you confirm.</p>
-        <p><button class="secondary">Find their data</button></p>
+        <p class="row"><button>Find their data</button></p>
       </form>`,
     { nav: "leads", apps: ctx.env.APP_SWITCHER },
   );
@@ -862,7 +911,7 @@ async function confirmDeletePage(ctx: Ctx, username: string, ids: string[]): Pro
   const s = await storedAboutPeople(ctx, ids);
   return page(
     "Delete someone's data",
-    html`<h1>Delete @${username}'s data?</h1>
+    html`${pageHead(`Delete @${username}'s data?`)}
       <div class="card">
         <p>OwnChats stores this about @${username}:</p>
         <ul>
@@ -877,8 +926,8 @@ async function confirmDeletePage(ctx: Ctx, username: string, ids: string[]): Pro
         <form method="post" action="/dashboard/people/delete" class="row">
           <input type="hidden" name="username" value="${username}">
           ${ids.map((id) => html`<input type="hidden" name="ig_user_id" value="${id}">`)}
-          <button class="danger">Delete their data</button>
-          <a class="button secondary" href="/dashboard/leads">Cancel</a>
+          <button class="primary">Delete their data</button>
+          <a class="button" href="/dashboard/leads">Cancel</a>
         </form>
       </div>`,
     { nav: "leads", apps: ctx.env.APP_SWITCHER },
@@ -931,12 +980,12 @@ function ownDevicesCard(ctx: Ctx, note: Html): Html {
   const token = ctx.settings.own_device_token;
   return html`<div class="card" id="own-devices">
     <h3>Your own devices</h3>
-    <p>A link button in a DM you sent is the same link for you and for the person you sent it to. If you tap it to check it, it counts as their first click, and a campaign with an optional email sends them the email ask. Mark your browser and your taps stop counting.</p>
+    <details class="u-fold"><summary>What it does</summary><p class="hint">A link button in a DM you sent is the same link for you and for the person you sent it to. If you tap it to check it, it counts as their first click, and a campaign with an optional email sends them the email ask. Mark your browser and your taps stop counting.</p></details>
     ${token
       ? html`${copyField(ownDeviceUrl(ctx, token))}
-          <p class="hint">Open it in each browser you tap links in. For Instagram on your phone, send it in a DM to a second account of yours, then tap it in the message you sent.
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Open it in each browser you tap links in. For Instagram on your phone, send it in a DM to a second account of yours, then tap it in the message you sent.
             A marked browser still reaches the real page, counts nothing and sends no email ask, so test your campaigns from one that isn't marked.
-            Anyone who opens this link stops being counted, so keep it to yourself. A new link, or turning this off, removes the mark everywhere.</p>
+            Anyone who opens this link stops being counted, so keep it to yourself. A new link, or turning this off, removes the mark everywhere.</p></details>
           <form method="post" action="/dashboard/settings/own-device" class="row"><button class="secondary" name="do" value="new">New link</button><button class="danger" name="do" value="off">Turn off</button>${note}</form>`
       : html`<form method="post" action="/dashboard/settings/own-device" class="row"><button name="do" value="new">Create link</button>${note}</form>`}
   </div>`;
@@ -946,7 +995,7 @@ function ownAccountsCard(s: Settings, note: Html, problem: string | undefined, t
   const accounts = ownAccounts(s);
   return html`<div class="card" id="own-accounts">
     <h3>Your own accounts</h3>
-    <p>The Instagram accounts you test with. They get DMs, the follow gate and the email ask like anyone else, and OwnChats leaves them out of its counts: the campaign numbers, the follow gate table and the counts the API gives.</p>
+    <details class="u-fold"><summary>What it does</summary><p class="hint">The Instagram accounts you test with. They get DMs, the follow gate and the email ask like anyone else, and OwnChats leaves them out of its counts: the campaign numbers, the follow gate table and the counts the API gives.</p></details>
     <form method="post" action="/dashboard/settings/own-accounts">
       <label for="own_accounts">Usernames, one per line</label>
       <textarea id="own_accounts" name="own_accounts" rows="3" placeholder="yoursecondaccount">${typed ?? accounts.map((a) => a.name).join("\n")}</textarea>
@@ -954,8 +1003,8 @@ function ownAccountsCard(s: Settings, note: Html, problem: string | undefined, t
       ${accounts.length
         ? html`<ul class="small">${accounts.map((a) => html`<li>@${a.name}: ${a.ids.length ? "left out" : "nothing seen from it yet, left out from its first comment or DM"}</li>`)}</ul>`
         : ""}
-      <p class="hint">What they did before is left out too, and comes back if you remove them.
-        Activity, comments, leads and failures still show them, and your lead webhook still receives their emails. Instagram's own views and comment counts can't be changed.</p>
+      <details class="u-fold"><summary>How it works</summary><p class="hint">What they did before is left out too, and comes back if you remove them.
+        Activity, comments, leads and failures still show them, and your lead webhook still receives their emails. Instagram's own views and comment counts can't be changed.</p></details>
       <p class="row"><button>Save</button>${note}</p>
     </form>
   </div>`;
@@ -999,8 +1048,8 @@ function webhookCard(ctx: Ctx, campaigns: Campaign[], deliveries: DeliveryRow[],
   const choices = emailCampaigns.length ? emailCampaigns : campaigns;
   return html`<div class="card" id="webhook">
     <h3>Lead webhook</h3>
-    <p>Sends each new email to a web address you choose, signed with a secret, so your email tool (directly, through Zapier or Make, or a small script of your own) can send what the person asked for.
-      When you delete someone's data, it sends that too, so their copy goes as well. The format and how to check the signature: <a href="${WEBHOOK_DOCS}" rel="noopener noreferrer" target="_blank">docs/lead-webhook.md</a>.</p>
+    <details class="u-fold"><summary>What it does</summary><p class="hint">Sends each new email to a web address you choose, signed with a secret, so your email tool (directly, through Zapier or Make, or a small script of your own) can send what the person asked for.
+      When you delete someone's data, it sends that too, so their copy goes as well. The format and how to check the signature: <a href="${WEBHOOK_DOCS}" rel="noopener noreferrer" target="_blank">docs/lead-webhook.md</a>.</p></details>
     ${notes.error ? html`<div class="card errors"><p>${notes.error}</p></div>` : ""}
     <form method="post" action="/dashboard/settings/webhook">
       <label for="webhook_url">URL</label><input id="webhook_url" name="url" type="url" value="${s.lead_webhook_url ?? ""}" placeholder="https://">
@@ -1008,13 +1057,13 @@ function webhookCard(ctx: Ctx, campaigns: Campaign[], deliveries: DeliveryRow[],
       ${workerSecret
         ? html`<p class="muted small">Using the <code>LEAD_WEBHOOK_SECRET</code> Worker secret.</p>`
         : html`<input id="webhook_secret" name="secret" type="password" autocomplete="new-password" placeholder="${s.lead_webhook_secret ? "Saved. Type a new one to replace it." : `At least ${MIN_SECRET_LENGTH} characters`}">`}
-      <p class="hint">The receiver uses the same secret to check each request came from you. Make a long random one with your password manager and keep it there.
+      <details class="u-fold"><summary>How it works</summary><p class="hint">The receiver uses the same secret to check each request came from you. Make a long random one with your password manager and keep it there.
         ${workerSecret ? "" : html`It's stored encrypted. You can set it as a Worker secret named <code>LEAD_WEBHOOK_SECRET</code> instead.`}
-        A failed delivery is retried for about a day, and every attempt is in the <a href="/dashboard/activity">activity log</a>.</p>
+        A failed delivery is retried for about a day, and every attempt is in the <a href="/dashboard/activity">activity log</a>.</p></details>
       <p class="row"><button name="do" value="save">Save</button>${s.lead_webhook_url ? html`<button class="danger" name="do" value="off">Turn off</button>` : ""}${savedNote(notes.saved, "webhook", "webhook-off")}</p>
     </form>
     ${config
-      ? html`<h3 style="margin-top:16px">Send a test lead</h3>
+      ? html`<h3>Send a test lead</h3>
           ${testNotice(notes.test ?? null, tz)}
           <form method="post" action="/dashboard/settings/test-lead">
             <label for="test_email">Email</label><input id="test_email" name="email" type="email" required placeholder="Your own address, to see the email arrive">
@@ -1024,13 +1073,13 @@ function webhookCard(ctx: Ctx, campaigns: Campaign[], deliveries: DeliveryRow[],
                   (c) => html`<option value="${c.id}">${c.name}${c.emailTag ? ` (tag: ${c.emailTag})` : ""}</option>`,
                 )}</select>`
               : ""}
-            <p class="hint">Sent exactly as a real new lead, with <code>"test": true</code>, the campaign's email tag and consent wording, and lead id 0. It isn't saved in Leads. Delivered and retried like a real one, and logged the same way.</p>
+            <details class="u-fold"><summary>How it works</summary><p class="hint">Sent exactly as a real new lead, with <code>"test": true</code>, the campaign's email tag and consent wording, and lead id 0. It isn't saved in Leads. Delivered and retried like a real one, and logged the same way.</p></details>
             <p><button>Send a test lead</button></p>
           </form>`
       : ""}
     ${deliveries.length
-      ? html`<h3 style="margin-top:16px">Recent deliveries</h3>
-          <div style="overflow-x:auto"><table><thead><tr><th>When</th><th>Event</th><th>Result</th><th class="num">Attempts</th><th>Last reply</th></tr></thead><tbody>
+      ? html`<h3>Recent deliveries</h3>
+          <div><table><thead><tr><th>When</th><th>Event</th><th>Result</th><th class="num">Attempts</th><th>Last reply</th></tr></thead><tbody>
             ${deliveries.map(
               (d) => html`<tr><td class="small">${fmtTime(d.created_at, tz)}</td><td>${d.test ? "Test " : ""}${d.event}</td>
                 <td><span class="pill ${DELIVERY_PILL[d.status]}">${d.status}</span>${d.status === "pending" && d.next_attempt_at ? html`<br><span class="muted small">next try ${fmtTime(d.next_attempt_at, tz)}</span>` : ""}</td>
@@ -1056,21 +1105,21 @@ function alertsCard(ctx: Ctx, notes: { error?: string; test?: DeliveryRow | null
   const [beatAt, beatProblem] = (s.heartbeat_problem ?? "").split("|");
   return html`<div class="card" id="alerts">
     <h3>Alerts</h3>
-    <p>Tells you when something needs you: comments or button taps stopped arriving from Meta, a webhook field unsubscribed, Meta's webhooks refused, the Instagram token or connection broken, people waiting over half an hour on a DM Instagram refused, refused DMs only you can send now, a post that went up with no campaign, and a burst of failed DMs.
-      One message when a problem starts and one when it's fixed, a reminder at most every 12 hours while it lasts, and at most 10 messages a day. Alerts never name anyone.</p>
+    <details class="u-fold"><summary>What it does</summary><p class="hint">Tells you when something needs you: comments or button taps stopped arriving from Meta, a webhook field unsubscribed, Meta's webhooks refused, the Instagram token or connection broken, people waiting over half an hour on a DM Instagram refused, refused DMs only you can send now, a post that went up with no campaign, and a burst of failed DMs.
+      One message when a problem starts and one when it's fixed, a reminder at most every 12 hours while it lasts, and at most 10 messages a day. Alerts never name anyone.</p></details>
     ${notes.error ? html`<div class="card errors"><p>${notes.error}</p></div>` : ""}
     <form method="post" action="/dashboard/settings/alerts">
       <label for="alert_url">Alert URL</label><input id="alert_url" name="alert_url" type="url" value="${s.alert_url ?? ""}" placeholder="https://ntfy.sh/your-own-random-topic">
-      <p class="hint">For a push on your phone with no account: install the ntfy app, subscribe to a topic with a long random name nobody would guess, and paste <code>https://ntfy.sh/</code> followed by that name.
-        A Slack or Discord webhook URL works too, and is recognised. OwnChats POSTs each alert there, and retries for about 20 minutes.</p>
+      <details class="u-fold"><summary>How it works</summary><p class="hint">For a push on your phone with no account: install the ntfy app, subscribe to a topic with a long random name nobody would guess, and paste <code>https://ntfy.sh/</code> followed by that name.
+        A Slack or Discord webhook URL works too, and is recognised. OwnChats POSTs each alert there, and retries for about 20 minutes.</p></details>
       <label for="alert_format">Format</label>
       <select id="alert_format" name="alert_format">
         <option value="text"${s.alert_format === "json" ? "" : " selected"}>Plain text, with a title (ntfy and most push services)</option>
         <option value="json"${s.alert_format === "json" ? " selected" : ""}>JSON (your own tools)</option>
       </select>
       <label for="heartbeat_url">Heartbeat URL (optional)</label><input id="heartbeat_url" name="heartbeat_url" type="url" value="${s.heartbeat_url ?? ""}" placeholder="https://hc-ping.com/...">
-      <p class="hint">OwnChats visits this address every ${HEARTBEAT_EVERY / MINUTE} minutes, once a check has answered the comments waiting, and visits it with /fail added when a check fails. A service such as healthchecks.io alerts you when the visits stop, which covers what OwnChats can't report itself: not running, or not able to answer. Set the check's period to ${HEARTBEAT_EVERY / MINUTE} minutes.
-        ${s.heartbeat_url ? (beatProblem ? html`<span class="warn">The last visit failed (${fmtTime(Number(beatAt), tz)}): ${beatProblem}.</span>` : s.heartbeat_at ? html`Last visit: ${fmtTime(Number(s.heartbeat_at), tz)}.` : "") : ""}</p>
+      <details class="u-fold"><summary>How it works</summary><p class="hint">OwnChats visits this address every ${HEARTBEAT_EVERY / MINUTE} minutes, once a check has answered the comments waiting, and visits it with /fail added when a check fails. A service such as healthchecks.io alerts you when the visits stop, which covers what OwnChats can't report itself: not running, or not able to answer. Set the check's period to ${HEARTBEAT_EVERY / MINUTE} minutes.
+        ${s.heartbeat_url ? (beatProblem ? html`<span class="warn">The last visit failed (${fmtTime(Number(beatAt), tz)}): ${beatProblem}.</span>` : s.heartbeat_at ? html`Last visit: ${fmtTime(Number(s.heartbeat_at), tz)}.` : "") : ""}</p></details>
       <p class="row"><button name="do" value="save">Save</button>${s.alert_url || s.heartbeat_url ? html`<button class="danger" name="do" value="off">Turn off</button>` : ""}${savedNote(notes.saved, "alerts", "alerts-off")}</p>
     </form>
     ${s.alert_url
@@ -1110,10 +1159,10 @@ const GATE_CHOICES: Array<[number, string]> = [
 
 /** The two halves side by side, with each share beside its number. */
 function gateTable(r: GateResults): Html {
-  const cell = (n: number, of?: number) => html`<td class="num" style="white-space:nowrap">${n}${of ? ` (${Math.round((100 * n) / of)}%)` : ""}</td>`;
+  const cell = (n: number, of?: number) => html`<td class="num u-nw">${n}${of ? ` (${Math.round((100 * n) / of)}%)` : ""}</td>`;
   const row = (label: string, value: (a: GateArmResults) => number, of?: (a: GateArmResults) => number) =>
     html`<tr><td>${label}</td>${cell(value(r.gate), of?.(r.gate))}${cell(value(r.open), of?.(r.open))}</tr>`;
-  return html`<div style="overflow-x:auto"><table class="figures"><thead><tr><th></th><th class="num">Asked to follow first</th><th class="num">No ask</th></tr></thead><tbody>
+  return html`<div><table class="figures"><thead><tr><th></th><th class="num">Asked to follow first</th><th class="num">No ask</th></tr></thead><tbody>
     ${row("People who tapped", (a) => a.people)}
     ${row("Already followed", (a) => a.following, (a) => a.people)}
     ${row("Didn't follow", (a) => a.notFollowing, (a) => a.people)}
@@ -1147,9 +1196,9 @@ function gateCard(s: Settings, results: GateResults | null, savedMark: Html): Ht
     <form method="post" action="/dashboard/settings/follow-gate">
       <label for="follow_gate_percent">Who is asked to follow before the link</label>
       <select id="follow_gate_percent" name="follow_gate_percent">${GATE_CHOICES.map(([value, label]) => html`<option value="${value}"${value === cfg.percent ? raw(" selected") : ""}>${label}</option>`)}</select>
-      <p class="hint">Covers every campaign with a button in its first DM, new ones included, and replaces their own follow check while on. It starts with DMs sent after you switch it on.
+      <details class="u-fold"><summary>How it works</summary><p class="hint">Covers every campaign with a button in its first DM, new ones included, and replaces their own follow check while on. It starts with DMs sent after you switch it on.
         Someone who doesn't follow gets the asks below in turn, the last one again on every later tap. OwnChats checks again 5 minutes and 1 hour after an ask and sends the link if they follow by then.
-        A typed message is answered with an ask twice at most. If Instagram doesn't answer a check, the link goes out. Switching it off sends the link on a waiting person's next tap.</p>
+        A typed message is answered with an ask twice at most. If Instagram doesn't answer a check, the link goes out. Switching it off sends the link on a waiting person's next tap.</p></details>
       <details><summary>The asks</summary>
         ${cfg.asks.map((a, i) => {
           const n = i + 1;
@@ -1176,8 +1225,8 @@ function likesCard(s: Settings, savedMark: Html): Html {
   const on = s.like_comments === "on";
   const problem = on && s.like_problem ? s.like_problem.slice(s.like_problem.indexOf("|") + 1) : "";
   return html`<div class="card" id="likes">
-    <div class="row" style="justify-content:space-between;align-items:center">
-      <h3 style="margin:0">Like answered comments</h3>
+    <h3>Like answered comments</h3>
+    <div class="row">
       <form class="switch-form row" method="post" action="/dashboard/settings/likes">
         <input type="hidden" name="do" value="${on ? "off" : "on"}">${savedMark}
         <button class="switch${on ? " on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="Like answered comments" title="${on ? "On. Click to turn off." : "Off. Click to turn on."}">${on ? "on" : "off"}</button>
@@ -1189,8 +1238,8 @@ function likesCard(s: Settings, savedMark: Html): Html {
     ${problem
       ? html`<p class="warn small">Meta refused the last like for a missing permission: add <code>instagram_manage_engagement</code> to your Meta login configuration (<a href="/setup#step-3">step 3 of setup</a>), then click Reconnect. Meta said: ${problem}</p>`
       : ""}
-    <p class="hint">Needs <code>instagram_manage_engagement</code> in your Meta login configuration; if you add it, click Reconnect on <a href="/setup">setup</a>.
-      Meta doesn't allow liking comments by private accounts, so those get the DM and the reply only. A like Meta refuses never holds up anything else, and shows in the activity log.</p>
+    <details class="u-fold"><summary>How it works</summary><p class="hint">Needs <code>instagram_manage_engagement</code> in your Meta login configuration; if you add it, click Reconnect on <a href="/setup">setup</a>.
+      Meta doesn't allow liking comments by private accounts, so those get the DM and the reply only. A like Meta refuses never holds up anything else, and shows in the activity log.</p></details>
   </div>`;
 }
 
@@ -1210,14 +1259,14 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
     html`<h1>Settings</h1>
       <div class="card" id="shortcuts">
         <h3>Shortcut keywords</h3>
-        <p>What your audience comments to mean "send it", such as 🙌. Every keyword campaign on one post answers them too, on top of its own keywords, so they don't need adding to each campaign.</p>
+        <details class="u-fold"><summary>What it does</summary><p class="hint">What your audience comments to mean "send it", such as 🙌. Every keyword campaign on one post answers them too, on top of its own keywords, so they don't need adding to each campaign.</p></details>
         <form method="post" action="/dashboard/settings/shortcuts">
           <label for="shortcut_keywords">Shortcuts</label>
           <input id="shortcut_keywords" name="shortcut_keywords" type="text" value="${s.shortcut_keywords ?? ""}" placeholder="🙌">
-          <p class="hint">Separate them with commas, as in a campaign's keywords. Leave empty for none.
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Separate them with commas, as in a campaign's keywords. Leave empty for none.
             A comment that has a campaign's own keyword still goes to that campaign. Campaigns on all posts don't answer shortcuts, since a 🙌 under any of your posts would get their link.
             Shortcuts never attach a campaign waiting for your next post unless it lists them as its own keyword (its caption still needs "Comment" and its keyword), and never count as a DM keyword.
-            An emoji matches anywhere in a comment, so "love this 🙌" gets the link too. A word, like any keyword, only in a short comment that is that word, spelled exactly.</p>
+            An emoji matches anywhere in a comment, so "love this 🙌" gets the link too. A word, like any keyword, only in a short comment that is that word, spelled exactly.</p></details>
           <p class="row"><button>Save</button>${savedNote(fresh.saved, "shortcuts")}</p>
         </form>
       </div>
@@ -1246,7 +1295,7 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
       </div>
       <div class="card" id="api-write-token">
         <h3>API write token</h3>
-        <p>For a tool or agent that sets up campaigns for your next post, with <code>POST ${s.base_url ?? ""}/api/campaigns</code>. It can create campaigns, check captions and send a test lead to the lead webhook, and nothing else: it can't read your leads, and the API token above can't create anything.</p>
+        <details class="u-fold"><summary>What it does</summary><p class="hint">For a tool or agent that sets up campaigns for your next post, with <code>POST ${s.base_url ?? ""}/api/campaigns</code>. It can create campaigns, check captions and send a test lead to the lead webhook, and nothing else: it can't read your leads, and the API token above can't create anything.</p></details>
         ${fresh.apiWriteToken
           ? html`<p class="ok">Copy it now; it is shown only once.</p>${copyField(fresh.apiWriteToken)}`
           : html`<p class="muted">${s.api_write_token_hash ? "A write token exists." : "No write token yet."}</p>`}
@@ -1258,8 +1307,8 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
         <p>${clicksOn
           ? "On. Campaign links go out as links to your OwnChats address, which sends people on to the real link, so each campaign can count who clicked."
           : "Off. Campaign links go out as they are, and clicks aren't counted."}</p>
-        <p class="hint">Each person gets their own random link: it names nobody. Only a person's first click counts, and link previews (Instagram's included) don't.
-          Links already sent keep working either way.</p>
+        <details class="u-fold"><summary>How it works</summary><p class="hint">Each person gets their own random link: it names nobody. Only a person's first click counts, and link previews (Instagram's included) don't.
+          Links already sent keep working either way.</p></details>
         <form method="post" action="/dashboard/settings/clicks" class="row"><button class="secondary" name="do" value="${clicksOn ? "off" : "on"}">${clicksOn ? "Stop counting clicks" : "Count clicks"}</button>${savedNote(fresh.saved, "clicks")}</form>
       </div>
       ${signupCheckCard(ctx, { error: fresh.signupError, saved: fresh.saved })}
@@ -1275,8 +1324,8 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
           <textarea id="sender_address" name="sender_address" rows="3" placeholder="A PO box or mailbox service works">${s.sender_address ?? ""}</textarea>
           <label for="contact">Contact</label>
           <input id="contact" name="contact" type="text" value="${s.contact ?? ""}" placeholder="an email address, or leave empty to use a DM to your account">
-          <p class="hint">Shown on <a href="/privacy">/privacy</a>, which the button under a campaign's thank-you opens, and on <a href="/data-deletion">/data-deletion</a>.
-            Anti-spam laws such as Canada's CASL ask for a name and a mailing address wherever you ask for an email.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Shown on <a href="/privacy">/privacy</a>, which the button under a campaign's thank-you opens, and on <a href="/data-deletion">/data-deletion</a>.
+            Anti-spam laws such as Canada's CASL ask for a name and a mailing address wherever you ask for an email.</p></details>
           <p class="row"><button>Save</button>${savedNote(fresh.saved, "contact")}</p>
         </form>
       </div>
@@ -1291,13 +1340,13 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
           <input id="default_link_label" name="default_link_label" type="text" value="${s.default_link_label ?? ""}" maxlength="${DEFAULT_LIMITS.button}" placeholder="${DEFAULTS.linkLabel}">
           <label for="default_optional_prompt">Email ask (link plus optional email)</label>
           <textarea id="default_optional_prompt" name="default_optional_prompt" maxlength="${DEFAULT_LIMITS.optionalPrompt}" placeholder="${DEFAULTS.optionalPrompt}">${s.default_optional_prompt ?? ""}</textarea>
-          <p class="hint">Say what people will receive, and only promise what your emails deliver: "I'll send it to your email" needs a <a href="#webhook">lead webhook</a> and an email that sends the link.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Say what people will receive, and only promise what your emails deliver: "I'll send it to your email" needs a <a href="#webhook">lead webhook</a> and an email that sends the link.</p></details>
           <label for="default_optional_thanks">Reply once the email is saved</label>
           <textarea id="default_optional_thanks" name="default_optional_thanks" maxlength="${DEFAULT_LIMITS.optionalThanks}" placeholder="${DEFAULTS.optionalThanks}">${s.default_optional_thanks ?? ""}</textarea>
           <label for="default_thanks_button">Button under that reply</label>
           <input id="default_thanks_button" name="default_thanks_button" type="text" value="${s.default_thanks_button ?? ""}" maxlength="${DEFAULT_LIMITS.button}" placeholder="${DEFAULTS.optionalThanksButton}">
           <h4>For someone who already gave you their email</h4>
-          <p class="hint">Sent in place of the email ask, by every campaign, as soon as you save. One tap sends the guide to the email they gave before, through the <a href="#webhook">lead webhook</a>; without it, nothing is offered.</p>
+          <details class="u-fold"><summary>How it works</summary><p class="hint">Sent in place of the email ask, by every campaign, as soon as you save. One tap sends the guide to the email they gave before, through the <a href="#webhook">lead webhook</a>; without it, nothing is offered.</p></details>
           <label for="known_email_offer">Offer</label>
           <textarea id="known_email_offer" name="known_email_offer" maxlength="${DEFAULT_LIMITS.optionalPrompt}" placeholder="${DEFAULTS.knownEmailOffer}">${s.known_email_offer ?? ""}</textarea>
           <label for="known_email_button">Its button</label>
@@ -1323,15 +1372,15 @@ function signupCheckCard(ctx: Ctx, notes: { error?: string; saved?: string | nul
         : "";
   return html`<div class="card" id="signup-check">
     <h3>Signup check</h3>
-    <p>For a link that leads to a page where people can also leave their email. The optional email ask waits after the first open, and isn't sent to someone who signed up on that page.
-      Optional, and off while the address is empty. Your page and a service of yours have to do their part: <a href="${WEBHOOK_DOCS}#signup-check" rel="noopener noreferrer" target="_blank">docs/lead-webhook.md</a>.</p>
+    <details class="u-fold"><summary>What it does</summary><p class="hint">For a link that leads to a page where people can also leave their email. The optional email ask waits after the first open, and isn't sent to someone who signed up on that page.
+      Optional, and off while the address is empty. Your page and a service of yours have to do their part: <a href="${WEBHOOK_DOCS}#signup-check" rel="noopener noreferrer" target="_blank">docs/lead-webhook.md</a>.</p></details>
     ${notes.error ? html`<div class="card errors"><p>${notes.error}</p></div>` : ""}
     ${missing ? html`<div class="card notice"><p>${missing}</p></div>` : ""}
     <form method="post" action="/dashboard/settings/signup-check">
       <label for="signup_url">Check address</label><input id="signup_url" name="url" type="url" value="${url ?? ""}" placeholder="https://">
       <label for="signup_wait">Wait before asking, in minutes</label><input id="signup_wait" name="wait" type="number" min="${SIGNUP_WAIT.min}" max="${SIGNUP_WAIT.max}" value="${String(signupWait(s.signup_check_wait))}">
-      <p class="hint">Requests are signed with the lead webhook's secret. While this is on, a link opened by someone due an email ask gets a random code added to it as <code>oc_ref</code>, on every link of campaigns with "link plus optional email". It names nobody.
-        It covers people whose DM started after you switched it on. If the address doesn't answer clearly within ${String(SIGNUP_TIMEOUT / 1000)} seconds, the ask goes out.</p>
+      <details class="u-fold"><summary>How it works</summary><p class="hint">Requests are signed with the lead webhook's secret. While this is on, a link opened by someone due an email ask gets a random code added to it as <code>oc_ref</code>, on every link of campaigns with "link plus optional email". It names nobody.
+        It covers people whose DM started after you switched it on. If the address doesn't answer clearly within ${String(SIGNUP_TIMEOUT / 1000)} seconds, the ask goes out.</p></details>
       <p class="row"><button name="do" value="save">Save</button>${url ? html`<button class="danger" name="do" value="off">Turn off</button>` : ""}${savedNote(notes.saved, "signup-check", "signup-check-off")}</p>
     </form>
   </div>`;
