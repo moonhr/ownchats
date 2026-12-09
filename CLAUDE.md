@@ -19,6 +19,8 @@ Secrets live in 1Password and are loaded with `op run --env-file=<refs-file>`. A
 
 ## Conventions
 
+- The admin pages follow `docs/ui-rules.md`: one look shared with the author's other apps. A change to a page keeps to it, and a change to the rules changes that file first.
+
 - No attribution signatures, generated-by notes, co-author trailers or tool credits in commits, docs, code comments or anything published.
 - Neutral, work-descriptive branch names, without assistant, provider or model names.
 - No em dashes in prose a reader sees: README, docs, setup screens, DM and reply texts.

@@ -42,7 +42,8 @@ describe("post numbers", () => {
     expect(page).toContain("0.5% of views led to a DM from this campaign");
     expect(page).toContain("From Instagram, updated");
 
-    expect(await pageText("/dashboard")).toContain("<b>200</b> views");
+    // The list keeps to the campaign's own counters: views are on the campaign's page.
+    expect(await pageText("/dashboard")).not.toContain("<b>200</b> views");
 
     const cookie = await w.signIn();
     const tokenPage = await (
@@ -155,10 +156,10 @@ describe("the campaigns page", () => {
     expect(at("All posts campaign")).toBeLessThan(at("Newest campaign"));
     expect(at("Newest campaign")).toBeLessThan(at("Oldest campaign"));
     expect(page).toContain("Started 2026-11-04");
-    // Only the Reel has an image; the other two rows keep an empty frame.
+    // Only the Reel has an image; the other post keeps an empty frame, and the campaign on all posts has none.
     expect(page.match(/<img /g)).toEqual(['<img ']);
     expect(page).toContain('<img src="https://cdn.example.com/reel-cover.jpg"');
-    expect(page.match(/class="cover"/g)).toHaveLength(3);
+    expect(page.match(/class="u-thumb cover"/g)).toHaveLength(2);
   });
 });
 

@@ -78,7 +78,7 @@ describe("Trial Reels", () => {
   it("is false and null on a campaign that is no trial", async () => {
     await w.campaign();
     expect((await apiCampaigns())[0]).toMatchObject({ trial: false, trial_of: null });
-    expect(await dashboard()).not.toContain('class="pill trial"');
+    expect(await dashboard()).not.toContain('class="u-pill">Trial');
   });
 
   it("refuses an original without the trial tick, a bad id, and a video as its own trial", async () => {
@@ -94,30 +94,32 @@ describe("Trial Reels", () => {
     expect(await marks()).toEqual([]);
   });
 
-  it("shows the trial and its original, each linking to the other", async () => {
+  it("shows the trial and its original, each linking to the other on its page, and the trial as a pill in the list", async () => {
     const original = await w.campaign({ name: "Garden plan", videoId: "SF-9" });
     const trial = await w.campaign({ name: "Garden plan guide (SF-37)", videoId: "SF-37", trial: true, trialOf: "sf-9", mediaId: "18000000000000037" });
     await env.DB.prepare("INSERT INTO media_stats (media_id, fetched_at, posted_at) VALUES (?, 0, ?)").bind("18000000000000037", w.clock.now() - 3 * 3600_000).run();
-    for (const html of [await dashboard(), await dashboard(`/dashboard/campaigns/${trial}`)]) {
-      expect(html).toContain(`<span class="pill trial">Trial of <a href="/dashboard/campaigns/${original}" title="Garden plan">sf-9</a></span>`);
-      // The id stands beside the name, so the name's own "(SF-37)" is left off.
-      expect(html).toMatch(/Garden plan guide(<\/a>)? <span class="muted small">SF-37<\/span>/);
-    }
-    for (const html of [await dashboard(), await dashboard(`/dashboard/campaigns/${original}`)]) {
-      expect(html).toContain(`<span class="pill trial">Trialled as <a href="/dashboard/campaigns/${trial}" title="Garden plan guide (SF-37)">SF-37</a></span>`);
-    }
-    expect(await dashboard()).toContain("Trial posted <b>3 hours ago</b>");
+    const trialPage = await dashboard(`/dashboard/campaigns/${trial}`);
+    expect(trialPage).toContain(`<span class="pill trial">Trial of <a href="/dashboard/campaigns/${original}" title="Garden plan">sf-9</a></span>`);
+    // The id stands before the name, so the name's own "(SF-37)" is left off.
+    expect(trialPage).toContain('<span class="u-id">SF-37</span>Garden plan guide</h1>');
+    expect(trialPage).toContain("Trial posted <b>3 hours ago</b>");
+    expect(await dashboard(`/dashboard/campaigns/${original}`)).toContain(`<span class="pill trial">Trialled as <a href="/dashboard/campaigns/${trial}" title="Garden plan guide (SF-37)">SF-37</a></span>`);
+    // In the list a row opens its page, so the trial is a pill and its original the quiet detail, with no link inside.
+    const list = await dashboard();
+    expect(list).toContain(`<span class="u-id">SF-37</span><a class="u-rl" href="/dashboard/campaigns/${trial}" title="Started `);
+    expect(list).toContain(`">Garden plan guide</a><span class="u-pill">Trial</span>`);
+    expect(list).toContain("Trial of sf-9, Posted 3 h ago, no comment yet");
+    expect(list).not.toContain('class="pill trial"');
   });
 
   it("names an original without linking when no campaign, or more than one, has its id", async () => {
-    await w.campaign({ name: "Trial of nothing", trial: true, trialOf: "SF-1" });
-    await w.campaign({ name: "A new idea", trial: true });
-    const alone = await dashboard();
-    expect(alone).toContain('<span class="pill trial">Trial of SF-1</span>');
-    expect(alone).toContain('<span class="pill trial">Trial</span>');
+    const lone = await w.campaign({ name: "Trial of nothing", trial: true, trialOf: "SF-1" });
+    const idea = await w.campaign({ name: "A new idea", trial: true });
+    expect(await dashboard(`/dashboard/campaigns/${lone}`)).toContain('<span class="pill trial">Trial of SF-1</span>');
+    expect(await dashboard(`/dashboard/campaigns/${idea}`)).toContain('<span class="pill trial">Trial</span>');
     await w.campaign({ name: "First", videoId: "SF-1" });
     await w.campaign({ name: "Second", videoId: "SF-1" });
-    expect(await dashboard()).toContain('<span class="pill trial">Trial of SF-1</span>');
+    expect(await dashboard(`/dashboard/campaigns/${lone}`)).toContain('<span class="pill trial">Trial of SF-1</span>');
   });
 
   it("is set by the API when it creates a campaign, where naming the original is enough", async () => {
@@ -155,9 +157,9 @@ describe("Trial Reels", () => {
 
   it("lets the API give an original its video id later, so its trials link to it", async () => {
     const original = await w.campaign({ name: "Garden plan" });
-    await w.campaign({ name: "Trial copy", videoId: "SF-37", trial: true, trialOf: "SF-9" });
+    const copy = await w.campaign({ name: "Trial copy", videoId: "SF-37", trial: true, trialOf: "SF-9" });
     expect((await post(`/api/campaigns/${original}`, { video_id: " SF-9 " })).status).toBe(200);
-    expect(await dashboard()).toContain(`Trial of <a href="/dashboard/campaigns/${original}"`);
+    expect(await dashboard(`/dashboard/campaigns/${copy}`)).toContain(`Trial of <a href="/dashboard/campaigns/${original}"`);
     expect((await w.activity()).at(-1)).toMatchObject({ kind: "api", reason: expect.stringContaining('video id "" to "SF-9"') });
     for (const body of [{ video_id: 9 }, { video_id: "SF 9!" }]) expect((await post(`/api/campaigns/${original}`, body)).status).toBe(422);
     const waiting = { mediaId: null, mediaLabel: null, nextPostAfter: w.clock.now() };

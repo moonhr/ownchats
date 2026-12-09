@@ -575,7 +575,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
         ? html`<span class="u-thumb cover" aria-hidden="true">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`
         : html`<span class="u-thumb u-none" aria-hidden="true"></span>`}
       <div class="u-t">
-        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
+        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz)}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
         ${statusLine(c)}
         ${countsLine(c)}
         ${switched === String(c.id) ? switchedNote(c) : ""}
@@ -911,7 +911,7 @@ async function confirmDeletePage(ctx: Ctx, username: string, ids: string[]): Pro
   const s = await storedAboutPeople(ctx, ids);
   return page(
     "Delete someone's data",
-    html`${pageHead(`Delete @${username}'s data?`)}
+    html`${pageHead(html`Delete @${username}'s data?`)}
       <div class="card">
         <p>OwnChats stores this about @${username}:</p>
         <ul>
