@@ -1,5 +1,6 @@
 import { getCampaign, listCampaigns, type Campaign } from "../campaigns";
 import { trackingBase } from "../clicks";
+import { crossLinks } from "../crosslinks";
 import type { Ctx } from "../context";
 import { APP_BLOCKED_REASON, type HideRefusal, type Media } from "../meta/client";
 import { MISSING_PERMISSION, readMediaStats, type MediaStats } from "../insights";
@@ -541,7 +542,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       ${pageHead(html`${campaign.videoId ? html`<span class="u-id">${campaign.videoId}</span>` : ""}${titleBeside(campaign)}${videoMarks(campaign, all)}`, {
         lead: media?.thumbnailUrl ? html`<span class="u-thumb" aria-hidden="true"><img src="${media.thumbnailUrl}" alt=""></span>` : undefined,
         fact: askLine(campaign),
-        buttons: html`${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}<a class="button" href="${base}/edit">Edit</a>`,
+        buttons: html`${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}<a class="button" href="${base}/edit">Edit</a>${crossLinks(campaign, ctx.env.APP_SWITCHER).map((l) => html`<a class="button" href="${l.href}">Open in ${l.name} ›</a>`)}`,
       })}
       ${url.searchParams.has("switched") ? switchedNote(campaign) : ""}
       ${campaignFacts(campaign, {

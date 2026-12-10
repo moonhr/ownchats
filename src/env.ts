@@ -26,6 +26,16 @@ export interface Env {
    * "current": true }, with exactly one entry marked current (this copy, which links to "/"). Given as
    * a JSON string or, in wrangler.jsonc "vars", as the list itself. Empty, missing or not valid: the
    * name alone, linking home.
+   *
+   * Another app's entry may also link a campaign to the same thing there (src/crosslinks.ts), each
+   * optional, and a mistake in one drops only that link:
+   * - "video": its page for a video, with {video} where the campaign's video id goes, for example
+   *   "https://videos.example.com/videos/{video}".
+   * - "guide": its page for a guide, with {guide} where the slug goes, and "guideFrom": the starts of
+   *   campaign links that are guides, for example ["https://example.com/guides/"]. The slug is the
+   *   link's next path segment.
+   * A campaign's page then shows "Open in <name> ›", and /dashboard/campaigns/find?video=<id> or
+   * ?guide=<slug> finds the campaign for the other apps to link to.
    */
   APP_SWITCHER?: string | unknown[];
   /** Override for the Graph API host, for tests or a proxy. Defaults to https://graph.facebook.com */

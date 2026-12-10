@@ -235,6 +235,19 @@ export interface AppLink {
   line: string;
   href: string;
   current: boolean;
+  /** Where a video's page is, with {video} for its id. Only on another app. */
+  video?: string;
+  /** Where a guide's page is, with {guide} for its slug. Only on another app. */
+  guide?: string;
+  /** The starts of campaign links that are guides; the slug is the path segment after one. */
+  guideFrom: string[];
+}
+
+const HTTPS = /^https:\/\/[^\s"<>]+$/;
+
+/** An optional address template: kept when it is https and holds its placeholder, else dropped on its own. */
+function template(value: unknown, placeholder: string): string | undefined {
+  return typeof value === "string" && HTTPS.test(value) && value.includes(placeholder) ? value : undefined;
 }
 
 /**
@@ -255,12 +268,22 @@ export function parseApps(value: unknown): AppLink[] | null {
   const apps: AppLink[] = [];
   for (const a of list) {
     if (!a || typeof a !== "object") return null;
-    const { mark, name, line, href, current } = a as Record<string, unknown>;
+    const { mark, name, line, href, current, video, guide, guideFrom } = a as Record<string, unknown>;
     if (typeof mark !== "string" || !mark.trim() || mark.length > 2) return null;
     if (typeof name !== "string" || !name.trim() || typeof line !== "string") return null;
     const isCurrent = current === true;
     if (!isCurrent && (typeof href !== "string" || !/^https:\/\/[^\s"]+$/.test(href))) return null;
-    apps.push({ mark, name, line, href: isCurrent ? "/" : (href as string), current: isCurrent });
+    // The cross-app links are extras: a mistake in one drops that link, never the switcher.
+    const starts = Array.isArray(guideFrom) ? guideFrom.filter((g): g is string => typeof g === "string" && HTTPS.test(g)) : [];
+    apps.push({
+      mark,
+      name,
+      line,
+      href: isCurrent ? "/" : (href as string),
+      current: isCurrent,
+      ...(isCurrent ? {} : { video: template(video, "{video}"), guide: template(guide, "{guide}") }),
+      guideFrom: starts,
+    });
   }
   return apps.filter((a) => a.current).length === 1 ? apps : null;
 }

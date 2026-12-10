@@ -12,6 +12,7 @@ import { ownDeviceRoute } from "./owndevice";
 import {
   activityPage,
   dashboardHome,
+  findCampaignPage,
   deleteCampaign,
   deletePersonForm,
   editCampaignPage,
@@ -30,6 +31,7 @@ import { answeredByHandForm, answerMissedForm, campaignResultsPage, hideAllMisse
 import { dataDeletionPage, privacyPage, termsPage } from "./pages/legal";
 import { confirmPublished, finishConnect, rememberBaseUrl, resubscribe, saveAccountHint, saveAppValues, setupPage, startConnect, testCampaign } from "./pages/setup";
 import { receiveWebhook, verifyWebhook } from "./webhook";
+import { findQuery } from "./crosslinks";
 
 /** Pages that need the admin session. */
 async function adminRoutes(ctx: Ctx, request: Request, url: URL): Promise<Response | null> {
@@ -48,7 +50,8 @@ async function adminRoutes(ctx: Ctx, request: Request, url: URL): Promise<Respon
   if (path === "/setup/published" && post) return confirmPublished(ctx);
   if (path === "/setup/test" && post) return testCampaign(ctx, request);
 
-  if (path === "/dashboard") return dashboardHome(ctx, url.searchParams.get("switched"), url.searchParams.get("show"));
+  if (path === "/dashboard") return dashboardHome(ctx, url.searchParams.get("switched"), url.searchParams.get("show"), findQuery(url.searchParams));
+  if (path === "/dashboard/campaigns/find") return post ? null : findCampaignPage(ctx, url);
   if (path === "/dashboard/campaigns/new") return post ? saveCampaignForm(ctx, request, null) : newCampaignPage(ctx, url.searchParams.get("flow"));
   const campaign = path.match(/^\/dashboard\/campaigns\/(\d+)(\/delete|\/edit|\/answer|\/send|\/by-hand|\/ignore|\/hide|\/hide-all|\/unhide|\/switch)?$/);
   if (campaign) {
