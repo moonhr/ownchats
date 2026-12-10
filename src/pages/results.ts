@@ -1,5 +1,6 @@
 import { getCampaign, listCampaigns, type Campaign } from "../campaigns";
 import { trackingBase } from "../clicks";
+import { crossLinks } from "../crosslinks";
 import type { Ctx } from "../context";
 import { APP_BLOCKED_REASON, type HideRefusal, type Media } from "../meta/client";
 import { MISSING_PERMISSION, readMediaStats, type MediaStats } from "../insights";
@@ -534,6 +535,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       ? html`<a class="u-tab u-on" aria-current="page" href="${base}?show=${key}#comments">${label}</a>`
       : html`<a class="u-tab" href="${base}?show=${key}#comments">${label}</a>`;
   const lastLine = comments[comments.length - 1];
+  const out = crossLinks(campaign, ctx.env.APP_SWITCHER);
 
   return page(
     campaign.name,
@@ -542,6 +544,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         lead: media?.thumbnailUrl ? html`<span class="u-thumb" aria-hidden="true"><img src="${media.thumbnailUrl}" alt=""></span>` : undefined,
         fact: askLine(campaign),
         buttons: html`${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}<a class="button" href="${base}/edit">Edit</a>`,
+        below: out.length ? html`${out.map((l) => html`<a class="button" href="${l.href}">Open in ${l.name} ›</a>`)}` : undefined,
       })}
       ${url.searchParams.has("switched") ? switchedNote(campaign) : ""}
       ${campaignFacts(campaign, {

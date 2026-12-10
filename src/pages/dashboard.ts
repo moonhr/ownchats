@@ -69,6 +69,7 @@ export function newCampaignDefaults(settings: Settings, flow: StartFlow): Campai
   };
 }
 import { log, type Ctx } from "../context";
+import { findCampaigns, findQuery, type FindQuery } from "../crosslinks";
 import { GATE_DEFAULTS, GATE_LIMITS, GATE_PERCENTS, gateConfig, gateResults, type GateArmResults, type GateResults } from "../gate";
 import { trackingBase } from "../clicks";
 import { SIGNUP_TIMEOUT, SIGNUP_WAIT, signupCheck, signupWait } from "../signupcheck";
@@ -503,8 +504,27 @@ const KEEP_SCROLL = `document.addEventListener('submit',e=>{if(!e.defaultPrevent
 try{const y=sessionStorage.getItem('ownchats-y');if(y!==null){sessionStorage.removeItem('ownchats-y');addEventListener('load',()=>scrollTo(0,Number(y)));}}catch(_){}
 ${DROP_SWITCHED}`;
 
-export async function dashboardHome(ctx: Ctx, switched: string | null = null, showParam: string | null = null): Promise<Response> {
-  const show = showFrom(showParam);
+/**
+ * GET /dashboard/campaigns/find?video=<id> or ?guide=<slug>, for the owner's other apps to link to a
+ * campaign without knowing its number. One match opens it; several or none open the list narrowed to them.
+ */
+export async function findCampaignPage(ctx: Ctx, url: URL): Promise<Response> {
+  const query = findQuery(url.searchParams);
+  if (!query) return redirect("/dashboard");
+  const found = findCampaigns(await listCampaigns(ctx.db), query, ctx.env.APP_SWITCHER);
+  if (found.length === 1) return redirect(`/dashboard/campaigns/${found[0]!.id}`);
+  const [key, value] = "video" in query ? ["video", query.video] : ["guide", query.guide];
+  return redirect(`/dashboard?${key}=${encodeURIComponent(value)}#campaigns`);
+}
+
+/** The line over a narrowed list: what was looked for, how many matched, and the way back to all. */
+function foundLine(query: FindQuery, n: number): Html {
+  const what = "video" in query ? html`<span class="u-id">${query.video}</span>` : html`guide ${query.guide}`;
+  return html`<p class="u-quiet">${n ? html`${plural(n, "campaign")} for ${what}` : html`No campaign for ${what}`} · <a href="/dashboard">Show all</a></p>`;
+}
+
+export async function dashboardHome(ctx: Ctx, switched: string | null = null, showParam: string | null = null, find: FindQuery | null = null): Promise<Response> {
+  const show = find ? "all" : showFrom(showParam);
   const all = await listCampaigns(ctx.db);
   const stats = await readMediaStats(ctx, all.flatMap((c) => (c.mediaId ? [c.mediaId] : [])));
   const postedAt = (c: Campaign) => (c.mediaId ? stats.get(c.mediaId)?.postedAt ?? null : null);
@@ -534,7 +554,8 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
     quiet: (c) => quietDays(c, recent.get(c.id), now) !== null,
   };
   // The row just switched stays in view even when it no longer fits the filter, so the switch visibly did something.
-  const shown = campaigns.filter((c) => matches[show](c) || switched === String(c.id));
+  const found = find ? new Set(findCampaigns(campaigns, find, ctx.env.APP_SWITCHER).map((c) => c.id)) : null;
+  const shown = found ? campaigns.filter((c) => found.has(c.id)) : campaigns.filter((c) => matches[show](c) || switched === String(c.id));
   const tabs = html`<nav class="u-tabs" aria-label="Show">${SHOWS.map((f) => {
     const n = campaigns.filter(matches[f]).length;
     const href = `/dashboard${f === "all" ? "" : `?show=${f}`}`;
@@ -617,9 +638,11 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
       ${untaken.length ? section("No campaign", html`<ul class="u-card u-list">${untaken.map((u) => untakenEntry(u, now, tz))}</ul>`, { id: "no-campaign", count: untaken.length }) : ""}
       ${campaigns.length === 0
         ? html`<p class="u-empty">No campaigns yet.</p>`
-        : html`<section class="u-sec" id="campaigns">${tabs}${shown.length
+        : html`<section class="u-sec" id="campaigns">${find ? foundLine(find, shown.length) : tabs}${shown.length
             ? html`<ul class="u-card u-list">${shown.map(row)}</ul>`
-            : html`<p class="u-empty">${show === "quiet" ? "No campaign is quiet." : `No campaign is ${show}.`}</p>`}</section>`}
+            : find
+              ? ""
+              : html`<p class="u-empty">${show === "quiet" ? "No campaign is quiet." : `No campaign is ${show}.`}</p>`}</section>`}
       <script>${raw(KEEP_SCROLL)}</script>`,
     { nav: "campaigns", apps: ctx.env.APP_SWITCHER },
   );

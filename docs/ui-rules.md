@@ -53,3 +53,4 @@ Every value below lives once, in `src/pages/html.ts`. A page uses the parts and 
 
 18. **Top bar.** The app's name at the left opens the switcher when `APP_SWITCHER` is set, and links home when it is not. Then the places as tabs: Campaigns, Leads, Activity, the chosen one in ink on a grey tint. At the right, "···" holds Setup, Settings and Sign out.
 19. **The switcher** lists the apps from `APP_SWITCHER` in their order, each with its letter mark, its name and one line, the open one ticked in teal. Escape or a press outside closes it.
+20. **Links to the other apps.** When an app's entry says where a campaign's video or guide lives there, the campaign's page head gets an outlined "Open in <app> ›" on a line of its own under the name and its buttons, left aligned, in the switcher's order, opening in the same tab, so the name keeps its width. Nothing else links out, and without those settings nothing shows.

@@ -94,7 +94,7 @@ nav.foot a{flex:1 1 0;display:flex;align-items:center;justify-content:center;min
 .u-hn{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
 .u-head h1,h1{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere}h1{margin:0 0 24px}.u-head h1{margin:0}
 .u-head .u-thumb{align-self:center}.u-head:has(>.u-thumb)>.u-hn{flex:1 1 200px}.u-head:has(>.u-thumb)>.u-hn>.u-fact{flex-basis:100%}
-.u-fact{font-size:13px;color:var(--ink3)}.u-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.u-head>.u-btns{margin-left:auto}
+.u-fact{font-size:13px;color:var(--ink3)}.u-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.u-head>.u-btns{margin-left:auto}.u-head>.u-btns.u-below{flex-basis:100%;margin-left:0}
 h2{font-size:17px;font-weight:650;margin:32px 0 12px}h3{font-size:15px;font-weight:650;margin:0 0 8px}
 
 /* A section: its label above in small capitals, the count after a dot, then one card. */
@@ -235,6 +235,19 @@ export interface AppLink {
   line: string;
   href: string;
   current: boolean;
+  /** Where a video's page is, with {video} for its id. Only on another app. */
+  video?: string;
+  /** Where a guide's page is, with {guide} for its slug. Only on another app. */
+  guide?: string;
+  /** The starts of campaign links that are guides; the slug is the path segment after one. */
+  guideFrom: string[];
+}
+
+const HTTPS = /^https:\/\/[^\s"<>]+$/;
+
+/** An optional address template: kept when it is https and holds its placeholder, else dropped on its own. */
+function template(value: unknown, placeholder: string): string | undefined {
+  return typeof value === "string" && HTTPS.test(value) && value.includes(placeholder) ? value : undefined;
 }
 
 /**
@@ -255,12 +268,22 @@ export function parseApps(value: unknown): AppLink[] | null {
   const apps: AppLink[] = [];
   for (const a of list) {
     if (!a || typeof a !== "object") return null;
-    const { mark, name, line, href, current } = a as Record<string, unknown>;
+    const { mark, name, line, href, current, video, guide, guideFrom } = a as Record<string, unknown>;
     if (typeof mark !== "string" || !mark.trim() || mark.length > 2) return null;
     if (typeof name !== "string" || !name.trim() || typeof line !== "string") return null;
     const isCurrent = current === true;
     if (!isCurrent && (typeof href !== "string" || !/^https:\/\/[^\s"]+$/.test(href))) return null;
-    apps.push({ mark, name, line, href: isCurrent ? "/" : (href as string), current: isCurrent });
+    // The cross-app links are extras: a mistake in one drops that link, never the switcher.
+    const starts = Array.isArray(guideFrom) ? guideFrom.filter((g): g is string => typeof g === "string" && HTTPS.test(g)) : [];
+    apps.push({
+      mark,
+      name,
+      line,
+      href: isCurrent ? "/" : (href as string),
+      current: isCurrent,
+      ...(isCurrent ? {} : { video: template(video, "{video}"), guide: template(guide, "{guide}") }),
+      guideFrom: starts,
+    });
   }
   return apps.filter((a) => a.current).length === 1 ? apps : null;
 }
@@ -284,9 +307,12 @@ function moreMenu(current: Section): Html {
   return html`<details class="more"><summary aria-label="Setup, Settings and Sign out" title="Setup, Settings and Sign out">···</summary><div class="menu">${navLink("setup", "/setup", "Setup", current)}${navLink("settings", "/dashboard/settings", "Settings", current)}<form method="post" action="/logout"><button>Sign out</button></form></div></details>`;
 }
 
-/** The page head: its name, one small fact, and its buttons at the right, on the name's line. */
-export function pageHead(name: Html | string, o: { fact?: Html | string; buttons?: Html | string; lead?: Html } = {}): Html {
-  return html`<div class="u-head">${o.lead ?? ""}<div class="u-hn"><h1>${name}</h1>${o.fact ? html`<span class="u-fact">${o.fact}</span>` : ""}</div>${o.buttons ? html`<div class="u-btns">${o.buttons}</div>` : ""}</div>`;
+/**
+ * The page head: its name, one small fact, and its buttons at the right, on the name's line. `below`
+ * is a line of its own under them, left aligned, for links out that should not narrow the name.
+ */
+export function pageHead(name: Html | string, o: { fact?: Html | string; buttons?: Html | string; lead?: Html; below?: Html | string } = {}): Html {
+  return html`<div class="u-head">${o.lead ?? ""}<div class="u-hn"><h1>${name}</h1>${o.fact ? html`<span class="u-fact">${o.fact}</span>` : ""}</div>${o.buttons ? html`<div class="u-btns">${o.buttons}</div>` : ""}${o.below ? html`<div class="u-btns u-below">${o.below}</div>` : ""}</div>`;
 }
 
 /** A section: its label above in small capitals with the count after a dot, then what it holds. */
