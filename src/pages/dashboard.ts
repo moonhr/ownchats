@@ -254,10 +254,10 @@ function refusalLine(h: RefusalHealth): Html | string {
 function rateLimitLine(ctx: Ctx, refused: Map<number, RefusedSend[]>, tz: string): NeedsItem {
   const waiting = [...refused.values()].flat();
   const next = Math.min(...waiting.flatMap((r) => (r.nextAt !== null ? [r.nextAt] : [])));
-  const until = fmtTime(ctx.load.pausedUntil, tz);
+  const until = fmtTime(ctx.load.pausedUntil, tz, ctx.now());
   const who = waiting.length
     ? `${plural(waiting.length, "person is", "people are")} waiting for a DM Meta refused. ${Number.isFinite(next)
-        ? `${next > ctx.load.pausedUntil + MINUTE ? `OwnChats tries again from ${fmtTime(next, tz)}.` : "OwnChats tries again once the pause ends."} To send one sooner, open its campaign.`
+        ? `${next > ctx.load.pausedUntil + MINUTE ? `OwnChats tries again from ${fmtTime(next, tz, ctx.now())}.` : "OwnChats tries again once the pause ends."} To send one sooner, open its campaign.`
         : "OwnChats has stopped retrying them: send them from their campaign."}`
     : "Nobody is waiting: new DMs still go out first.";
   return {
@@ -340,7 +340,7 @@ function untakenEntry({ post, waiting }: UntakenPost, now: number, tz: string): 
     <span class="u-thumb" aria-hidden="true">${post.thumbnailUrl ? html`<img src="${post.thumbnailUrl}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
     <div class="u-t">
       <b>${postLabel(post)}</b>
-      <span class="u-st" title="${fmtTime(post.timestamp, tz)}">Posted ${post.permalink ? html`<a href="${post.permalink}" rel="noopener noreferrer" target="_blank">${ageWords(post.timestamp, now)}</a>` : ageWords(post.timestamp, now)}, no campaign</span>
+      <span class="u-st" title="${fmtTime(post.timestamp, tz, now)}">Posted ${post.permalink ? html`<a href="${post.permalink}" rel="noopener noreferrer" target="_blank">${ageWords(post.timestamp, now)}</a>` : ageWords(post.timestamp, now)}, no campaign</span>
       <div class="row choices">
         <form method="post" action="/dashboard/posts/attach" class="row">
           <input type="hidden" name="media_id" value="${post.id}">
@@ -482,10 +482,10 @@ export function campaignFacts(
   const row = (label: string, value: Html | string, id?: string) => html`<div${id ? html` id="${id}"` : ""}><dt>${label}</dt><dd>${value}</dd></div>`;
   return html`<dl class="u-card u-facts">
     ${row("Post", html`<span class="u-wrap">${o.caption}</span>${o.permalink ? html` <a class="u-nw" href="${o.permalink}" rel="noopener noreferrer" target="_blank">Open on Instagram</a>` : ""}`)}
-    ${postedAt ? row("Posted", html`<span title="${fmtTime(postedAt, tz)}">${ageWords(postedAt, now)}</span>`) : ""}
-    ${row("Started", html`<span title="Started ${fmtTime(c.createdAt, tz)}">${dayWords(c.createdAt, now, tz)}</span>`)}
+    ${postedAt ? row("Posted", html`<span title="${fmtTime(postedAt, tz, now)}">${ageWords(postedAt, now)}</span>`) : ""}
+    ${row("Started", html`<span title="Started ${fmtTime(c.createdAt, tz, now)}">${dayWords(c.createdAt, now, tz)}</span>`)}
     ${row("Last comment", last
-      ? html`<span title="${fmtTime(last.at, tz)}">${ageWords(last.at, now)}</span>${text ? html` <span class="muted">"${text}"</span>` : ""}`
+      ? html`<span title="${fmtTime(last.at, tz, now)}">${ageWords(last.at, now)}</span>${text ? html` <span class="muted">"${text}"</span>` : ""}`
       : now - c.createdAt > KEPT_COMMENTS ? "None in 30 days" : "None yet")}
     ${row("DMs, 7 days", html`<span class="dms"><b>${fmtCount(week)}</b>${dmChart(recent?.dmsByDay ?? new Array<number>(CHART_DAYS).fill(0), liveDays(Math.max(c.createdAt, postedAt ?? 0), now))}</span>`)}
     ${o.shortcuts?.value ? row("Shortcuts", o.shortcuts, "shortcuts") : ""}
@@ -551,7 +551,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
     const waitingOnYou = people.get(c.id)?.waitingOnYou ?? 0;
     if (!c.active) {
       return r?.offSince
-        ? html`<span class="u-st" title="Turned off ${fmtTime(r.offSince, tz)}">Off since ${dayWords(r.offSince, now, tz)}</span>`
+        ? html`<span class="u-st" title="Turned off ${fmtTime(r.offSince, tz, ctx.now())}">Off since ${dayWords(r.offSince, now, tz)}</span>`
         : html`<span class="u-st">Off</span>`;
     }
     if (waitingOnYou) return html`<span class="u-st u-warn">${plural(waitingOnYou, "person", "people")} waiting on you</span>`;
@@ -590,7 +590,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
         ? html`<span class="u-thumb cover" aria-hidden="true">${cover ? html`<img src="${cover}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`
         : html`<span class="u-thumb u-none" aria-hidden="true"></span>`}
       <div class="u-t">
-        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz)}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>${c.trialOf ? html` <span class="u-fact">trial of ${c.trialOf}</span>` : ""}` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
+        <b>${c.videoId ? html`<span class="u-id">${c.videoId}</span>` : ""}<a class="u-rl" href="/dashboard/campaigns/${c.id}" title="Started ${fmtTime(c.createdAt, tz, ctx.now())}">${titleBeside(c)}</a>${c.trial ? html`<span class="u-pill">Trial</span>${c.trialOf ? html` <span class="u-fact">trial of ${c.trialOf}</span>` : ""}` : ""}${toCheck ? html`<a class="u-chk" href="/dashboard/campaigns/${c.id}#to-check">${toCheck} to check</a>` : ""}</b>
         ${statusLine(c)}
         ${countsLine(c)}
         ${switched === String(c.id) ? switchedNote(c) : ""}
@@ -600,7 +600,7 @@ export async function dashboardHome(ctx: Ctx, switched: string | null = null, sh
   };
 
   const connected = s.ig_username
-    ? html`<span title="Last webhook: ${fmtTime(Number(s.last_webhook_at), tz) || "none yet"}. Last check for missed comments: ${fmtTime(Number(s.last_poll_at), tz) || "none yet"}.">Connected to Instagram as @${s.ig_username}.</span>${s.time_zone ? "" : html` Times are in UTC: <a href="/dashboard/settings#time-zone">choose your time zone</a>.`}`
+    ? html`<span title="Last webhook: ${fmtTime(Number(s.last_webhook_at), tz, ctx.now()) || "none yet"}. Last check for missed comments: ${fmtTime(Number(s.last_poll_at), tz, ctx.now()) || "none yet"}.">Connected to Instagram as @${s.ig_username}.</span>${s.time_zone ? "" : html` Times are in UTC: <a href="/dashboard/settings#time-zone">choose your time zone</a>.`}`
     : "";
 
   return page(
@@ -837,11 +837,11 @@ export const KIND_LABEL: Record<string, string> = {
  */
 const deletedName = (id: number) => `deleted campaign ${Math.abs(id)}`;
 
-export function activityTable(rows: ActivityRow[], names: Map<number, string>, tz: string): Html {
+export function activityTable(rows: ActivityRow[], names: Map<number, string>, tz: string, now?: number): Html {
   if (!rows.length) return html`<p class="u-empty">Nothing yet.</p>`;
   return html`<table><thead><tr><th>When</th><th>What</th><th>Result</th><th>Who</th><th>Why</th></tr></thead><tbody>
     ${rows.map(
-      (r) => html`<tr><td class="small">${fmtTime(r.at, tz)}</td>
+      (r) => html`<tr><td class="small">${fmtTime(r.at, tz, now)}</td>
         <td>${KIND_LABEL[r.kind] ?? r.kind}${r.campaign_id ? html`<br><span class="muted small">${names.get(r.campaign_id) ?? deletedName(r.campaign_id)}</span>` : ""}</td>
         <td><span class="pill ${r.outcome}">${r.outcome}</span></td>
         <td>${r.username ? `@${r.username}` : ""}</td>
@@ -868,7 +868,7 @@ export async function activityPage(ctx: Ctx, url: URL): Promise<Response> {
     "Activity",
     html`${healthBanner(ctx)}${pageHead("Activity")}
       <nav class="u-tabs" aria-label="Show">${tab("matched", "Campaign activity")}${tab("failed", "Failures")}${tab("all", "Everything")}</nav>
-      ${activityTable(rows, names, timeZoneOf(ctx.settings))}
+      ${activityTable(rows, names, timeZoneOf(ctx.settings), ctx.now())}
       ${rows.length === 100 && last ? html`<p class="row"><a class="button" href="/dashboard/activity?show=${filter}&before=${last.id}">Older</a></p>` : ""}`,
     { nav: "activity", apps: ctx.env.APP_SWITCHER, wide: true },
   );
@@ -886,7 +886,7 @@ export async function leadsPage(ctx: Ctx, message = ""): Promise<Response> {
         : html`<table><thead><tr><th>Email</th><th>Instagram</th><th>Campaign</th><th>When</th><th></th></tr></thead><tbody>
           ${leads.map(
             (l) => html`<tr><td>${l.email}</td><td>${l.username ? `@${l.username}` : ""}</td><td>${l.campaign_name ?? "deleted campaign"}</td>
-              <td class="small">${fmtTime(l.consented_at, tz)}</td>
+              <td class="small">${fmtTime(l.consented_at, tz, ctx.now())}</td>
               <td><form method="post" action="/dashboard/people/delete" onsubmit="return confirm('Delete everything stored about this person?')">
                 <input type="hidden" name="ig_user_id" value="${l.ig_user_id}"><button>Delete</button></form></td></tr>`,
           )}</tbody></table>`}
@@ -1096,8 +1096,8 @@ function webhookCard(ctx: Ctx, campaigns: Campaign[], deliveries: DeliveryRow[],
       ? html`<h3>Recent deliveries</h3>
           <div><table><thead><tr><th>When</th><th>Event</th><th>Result</th><th class="num">Attempts</th><th>Last reply</th></tr></thead><tbody>
             ${deliveries.map(
-              (d) => html`<tr><td class="small">${fmtTime(d.created_at, tz)}</td><td>${d.test ? "Test " : ""}${d.event}</td>
-                <td><span class="pill ${DELIVERY_PILL[d.status]}">${d.status}</span>${d.status === "pending" && d.next_attempt_at ? html`<br><span class="muted small">next try ${fmtTime(d.next_attempt_at, tz)}</span>` : ""}</td>
+              (d) => html`<tr><td class="small">${fmtTime(d.created_at, tz, ctx.now())}</td><td>${d.test ? "Test " : ""}${d.event}</td>
+                <td><span class="pill ${DELIVERY_PILL[d.status]}">${d.status}</span>${d.status === "pending" && d.next_attempt_at ? html`<br><span class="muted small">next try ${fmtTime(d.next_attempt_at, tz, ctx.now())}</span>` : ""}</td>
                 <td class="num">${d.attempts}</td><td class="small">${d.last_result ?? ""}</td></tr>`,
             )}</tbody></table></div>`
       : ""}
@@ -1134,14 +1134,14 @@ function alertsCard(ctx: Ctx, notes: { error?: string; test?: DeliveryRow | null
       </select>
       <label for="heartbeat_url">Heartbeat URL (optional)</label><input id="heartbeat_url" name="heartbeat_url" type="url" value="${s.heartbeat_url ?? ""}" placeholder="https://hc-ping.com/...">
       <details class="u-fold"><summary>How it works</summary><p class="hint">OwnChats visits this address every ${HEARTBEAT_EVERY / MINUTE} minutes, once a check has answered the comments waiting, and visits it with /fail added when a check fails. A service such as healthchecks.io alerts you when the visits stop, which covers what OwnChats can't report itself: not running, or not able to answer. Set the check's period to ${HEARTBEAT_EVERY / MINUTE} minutes.
-        ${s.heartbeat_url ? (beatProblem ? html`<span class="warn">The last visit failed (${fmtTime(Number(beatAt), tz)}): ${beatProblem}.</span>` : s.heartbeat_at ? html`Last visit: ${fmtTime(Number(s.heartbeat_at), tz)}.` : "") : ""}</p></details>
+        ${s.heartbeat_url ? (beatProblem ? html`<span class="warn">The last visit failed (${fmtTime(Number(beatAt), tz, ctx.now())}): ${beatProblem}.</span>` : s.heartbeat_at ? html`Last visit: ${fmtTime(Number(s.heartbeat_at), tz, ctx.now())}.` : "") : ""}</p></details>
       <p class="row"><button name="do" value="save">Save</button>${s.alert_url || s.heartbeat_url ? html`<button class="danger" name="do" value="off">Turn off</button>` : ""}${savedNote(notes.saved, "alerts", "alerts-off")}</p>
     </form>
     ${s.alert_url
       ? html`${testAlertNotice(notes.test ?? null, tz)}
           <form method="post" action="/dashboard/settings/test-alert"><button class="secondary">Send a test alert</button></form>
           <p class="small">${open.length
-            ? html`Open now: ${open.map((a, i) => html`${i ? "; " : ""}${ALERT_NAME[a.key]} (since ${fmtTime(a.since, tz)})`)}.`
+            ? html`Open now: ${open.map((a, i) => html`${i ? "; " : ""}${ALERT_NAME[a.key]} (since ${fmtTime(a.since, tz, ctx.now())})`)}.`
             : html`<span class="ok">No alert is open.</span>`}</p>`
       : ""}
   </div>`;
@@ -1197,7 +1197,7 @@ function gateTable(r: GateResults): Html {
 }
 
 /** The Settings card for the follow gate: off, on half of the people, or on everyone, with its asks and results. */
-function gateCard(s: Settings, results: GateResults | null, savedMark: Html): Html {
+function gateCard(s: Settings, results: GateResults | null, savedMark: Html, now?: number): Html {
   const cfg = gateConfig(s);
   const tz = timeZoneOf(s);
   return html`<div class="card" id="follow-gate">
@@ -1207,7 +1207,7 @@ function gateCard(s: Settings, results: GateResults | null, savedMark: Html): Ht
       ? "On for everyone: no follow, no link."
       : cfg.percent === 50
         ? "Testing on half of the people: they get no link until they follow. The other half get it as usual."
-        : "Off. Campaigns send the link as their own settings say."}${cfg.percent ? ` On since ${fmtTime(cfg.since, tz)}.` : ""}</p>
+        : "Off. Campaigns send the link as their own settings say."}${cfg.percent ? ` On since ${fmtTime(cfg.since, tz, now)}.` : ""}</p>
     <form method="post" action="/dashboard/settings/follow-gate">
       <label for="follow_gate_percent">Who is asked to follow before the link</label>
       <select id="follow_gate_percent" name="follow_gate_percent">${GATE_CHOICES.map(([value, label]) => html`<option value="${value}"${value === cfg.percent ? raw(" selected") : ""}>${label}</option>`)}</select>
@@ -1226,8 +1226,8 @@ function gateCard(s: Settings, results: GateResults | null, savedMark: Html): Ht
     </form>
     ${results && results.gate.people + results.open.people > 0
       ? html`<h3>${cfg.splitSince
-            ? `Test results, ${fmtTime(cfg.splitSince, tz)} to ${cfg.splitUntil ? fmtTime(cfg.splitUntil, tz) : "now"}`
-            : `Results since ${fmtTime(cfg.since, tz)}`}</h3>${gateTable(results)}
+            ? `Test results, ${fmtTime(cfg.splitSince, tz, now)} to ${cfg.splitUntil ? fmtTime(cfg.splitUntil, tz, now) : "now"}`
+            : `Results since ${fmtTime(cfg.since, tz, now)}`}</h3>${gateTable(results)}
           <p class="muted small">Each person counts once, by their first DM in this time. The later checks are made only for those who didn't follow then, and a check Instagram didn't answer is left out of them.${cfg.splitUntil
             ? " Checks made after the test ended can include follows the gate asked for since."
             : ""}</p>`
@@ -1286,7 +1286,7 @@ export async function settingsPage(ctx: Ctx, fresh: { apiToken?: string; apiWrit
         </form>
       </div>
       ${likesCard(s, savedNote(fresh.saved, "likes"))}
-      ${gateCard(s, gate, savedNote(fresh.saved, "follow-gate"))}
+      ${gateCard(s, gate, savedNote(fresh.saved, "follow-gate"), ctx.now())}
       <div class="card" id="sheets">
         <h3>Google Sheets</h3>
         ${exportUrl

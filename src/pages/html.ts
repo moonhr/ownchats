@@ -352,12 +352,16 @@ function partsIn(ms: number, tz: string): Record<string, string> {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A time in the owner's zone (timeZoneOf), as the owner's other apps write it: "Nov 6, 9:03 AM". */
-export function fmtTime(ms: number | null | undefined, tz: string): string {
+/**
+ * A time in the owner's zone (timeZoneOf), as the owner's other apps write it: "Nov 6, 9:03 AM".
+ * Given now, a time from another year names it: "Nov 6, 2025, 9:03 AM".
+ */
+export function fmtTime(ms: number | null | undefined, tz: string, now?: number): string {
   if (!ms) return "";
   const p = partsIn(ms, tz);
   const h = Number(p.hour);
-  return `${MONTHS[Number(p.month) - 1]} ${Number(p.day)}, ${h % 12 || 12}:${p.minute} ${h < 12 ? "AM" : "PM"}`;
+  const year = now !== undefined && partsIn(now, tz).year !== p.year ? `, ${p.year}` : "";
+  return `${MONTHS[Number(p.month) - 1]} ${Number(p.day)}${year}, ${h % 12 || 12}:${p.minute} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** The day in the owner's zone: "2026-11-06". */

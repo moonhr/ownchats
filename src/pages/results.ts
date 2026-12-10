@@ -88,12 +88,12 @@ function waitingNotice(ctx: Ctx, campaign: Campaign): Html {
   const checked = Number(ctx.settings.media_cache_at ?? 0);
   return html`<div class="card notice">
     <p>Waiting for your next post. OwnChats looks at your posts every minute and attaches this campaign to the first one you publish after
-      ${fmtTime(campaign.nextPostAfter, tz)}${campaign.anyComment ? "" : html` whose caption says "Comment ${campaign.keywords[0] ?? ""}"`}.
+      ${fmtTime(campaign.nextPostAfter, tz, ctx.now())}${campaign.anyComment ? "" : html` whose caption says "Comment ${campaign.keywords[0] ?? ""}"`}.
       Comments that arrive before it attaches are answered once it does${campaign.active ? "" : ", if the campaign is on"}.</p>
     ${problem
-      ? html`<p class="warn small">The last check failed (${fmtTime(Number(at), tz)}): ${problem}</p>`
+      ? html`<p class="warn small">The last check failed (${fmtTime(Number(at), tz, ctx.now())}): ${problem}</p>`
       : checked > campaign.nextPostAfter
-        ? html`<p class="muted small">Last check: ${fmtTime(checked, tz)}.</p>`
+        ? html`<p class="muted small">Last check: ${fmtTime(checked, tz, ctx.now())}.</p>`
         : ""}
   </div>`;
 }
@@ -126,7 +126,7 @@ function postNumbers(campaign: Campaign, stats: MediaStats | undefined, dmsSent:
   return html`${problem}
     ${shown.length ? html`<div class="u-tiles">${shown.map(([n, label]) => html`<div class="u-tile"><span class="u-tl"><span>${label}</span></span><b>${fmtCount(n)}</b></div>`)}</div>` : ""}
     ${stats.updatedAt
-      ? html`<p class="muted small"><span title="${fmtTime(stats.updatedAt, tz)}">From Instagram, ${campaign.active ? "updated" : "last read"} ${ageWords(stats.updatedAt, now)}</span></p>
+      ? html`<p class="muted small"><span title="${fmtTime(stats.updatedAt, tz, now)}">From Instagram, ${campaign.active ? "updated" : "last read"} ${ageWords(stats.updatedAt, now)}</span></p>
         ${views > 0 && dmsSent > 0
           ? html`<details class="u-fold"><summary>Views that led to a DM</summary><p class="hint">${ofViews(dmsSent, views)} of views led to a DM from this campaign, and ${ofViews(links, views)} to the link. Views count since the post went up, DMs since the campaign started.</p></details>`
           : ""}`
@@ -216,7 +216,7 @@ function missedSection(campaign: Campaign, missed: MissedComment[], tz: string, 
       const copy = html`<form method="post" action="${base}/by-hand" data-ask="${`Get a reply to paste to ${who} in Instagram, with your tracked link, and mark them answered by hand? Nothing is sent.`}" onsubmit="return confirm(this.dataset.ask)">
             <input type="hidden" name="type" value="missed"><input type="hidden" name="id" value="${m.id}"><input type="hidden" name="reply" value="1"><button>Copy reply</button></form>`;
       return html`<li class="u-row"><div class="u-t">
-        <b>${writerLink(m.fromUsername, "Someone")} <span class="u-fact" title="${fmtTime(m.commentedAt, tz)}">${ageWords(m.commentedAt, now)}, ${leftShort(m.left)}</span></b>
+        <b>${writerLink(m.fromUsername, "Someone")} <span class="u-fact" title="${fmtTime(m.commentedAt, tz, now)}">${ageWords(m.commentedAt, now)}, ${leftShort(m.left)}</span></b>
         <p class="u-wrap">${m.text.length > 280 ? `${m.text.slice(0, 280)}...` : m.text}</p>
         <span class="u-st">${whyMissed(m, campaign)}${viewLinks(m.permalink, m.id)}</span>
       </div><div class="u-btns">${answer || copy}${moreMenu(who, html`
@@ -559,7 +559,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
 
       <div id="to-check">${notice}${sendNotice(url)}${await hideNotice(ctx, campaign.id, url)}${await hideAllNotice(ctx, url)}${await replyNotice(ctx, campaign.id, url)}${refusedSection(campaign, refused, tz)}${missedSection(campaign, missed, tz, listedByWriter, ctx.now())}</div>
 
-      <h2>People</h2>
+      <div class="u-lab"><h2>People</h2></div>
       <p>${peopleLine(people)}</p>
       <table class="figures"><thead><tr><th></th><th class="num">From comments</th>${dmColumn ? html`<th class="num">From DMs</th>` : ""}</tr></thead><tbody>
         <tr><td>Answered by OwnChats</td>${cell(fc.dmsSent)}${dmColumn ? cell(fd.dmsSent) : ""}</tr>
@@ -592,17 +592,17 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         ? html`<details class="small"><summary>What Instagram refused, attempt by attempt</summary>
             <p class="muted">From the last 90 days of the log. One person can be refused many times; who still waits is under To check.</p>
             <ul>${results.failures.map(
-              (f) => html`<li>${KIND_LABEL[f.kind] ?? f.kind}: ${f.reason}. ${plural(f.n, "time")}, last ${fmtTime(f.last, tz)}.</li>`,
+              (f) => html`<li>${KIND_LABEL[f.kind] ?? f.kind}: ${f.reason}. ${plural(f.n, "time")}, last ${fmtTime(f.last, tz, ctx.now())}.</li>`,
             )}</ul></details>`
         : ""}
 
-      <h2 id="comments">Every comment</h2>
+      <div class="u-lab"><h2 id="comments">Every comment</h2></div>
       <nav class="u-tabs" aria-label="Show">${tab("all", "All")}${tab("answered", "Answered")}${tab("skipped", "Skipped")}${tab("failed", "Failed")}</nav>
       ${comments.length === 0
         ? html`<p class="muted">${show === "all" ? "No comments yet." : "None."}</p>`
         : html`<table><thead><tr><th>Who, when</th><th>Comment</th><th></th><th>What happened</th></tr></thead><tbody>
             ${comments.map(
-              (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small" title="${fmtTime(line.commented_at, tz)}">${ageWords(line.commented_at, ctx.now())}</span></td>
+              (line) => html`<tr><td>${writerLink(line.from_username, "")}<br><span class="muted small" title="${fmtTime(line.commented_at, tz, ctx.now())}">${ageWords(line.commented_at, ctx.now())}</span></td>
                 <td class="u-wrap">${commentText(line)}</td>
                 <td class="u-nw">${commentArrow(line)}</td>
                 <td>${outcome(line, campaign, names)}</td></tr>`,
@@ -612,7 +612,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
         : ""}
 
       <details><summary>Activity log for this campaign</summary>
-        <div>${activityTable(activity, new Map([[campaign.id, campaign.name]]), tz)}</div></details>
+        <div>${activityTable(activity, new Map([[campaign.id, campaign.name]]), tz, ctx.now())}</div></details>
       <script>${raw(DROP_SWITCHED)}</script>`,
     { nav: "campaigns", apps: ctx.env.APP_SWITCHER },
   );

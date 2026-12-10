@@ -51,6 +51,9 @@ describe("times on the pages", () => {
     expect(fmtTime(summer, "America/Toronto")).toBe("Jul 1, 8:00 AM");
     expect(fmtTime(Date.parse("2026-11-04T05:30:00Z"), "UTC")).toBe("Nov 4, 5:30 AM");
     expect(fmtTime(0, "UTC")).toBe("");
+    // Given now, a time from another year names it.
+    expect(fmtTime(winter, "UTC", winter + 86_400_000)).toBe("Nov 4, 12:00 PM");
+    expect(fmtTime(winter, "UTC", Date.parse("2027-01-02T00:00:00Z"))).toBe("Nov 4, 2026, 12:00 PM");
   });
 
   it("give the day in that zone, which can differ from UTC's", () => {
