@@ -535,6 +535,7 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       ? html`<a class="u-tab u-on" aria-current="page" href="${base}?show=${key}#comments">${label}</a>`
       : html`<a class="u-tab" href="${base}?show=${key}#comments">${label}</a>`;
   const lastLine = comments[comments.length - 1];
+  const out = crossLinks(campaign, ctx.env.APP_SWITCHER);
 
   return page(
     campaign.name,
@@ -542,7 +543,8 @@ export async function campaignResultsPage(ctx: Ctx, id: number, url: URL): Promi
       ${pageHead(html`${campaign.videoId ? html`<span class="u-id">${campaign.videoId}</span>` : ""}${titleBeside(campaign)}${videoMarks(campaign, all)}`, {
         lead: media?.thumbnailUrl ? html`<span class="u-thumb" aria-hidden="true"><img src="${media.thumbnailUrl}" alt=""></span>` : undefined,
         fact: askLine(campaign),
-        buttons: html`${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}<a class="button" href="${base}/edit">Edit</a>${crossLinks(campaign, ctx.env.APP_SWITCHER).map((l) => html`<a class="button" href="${l.href}">Open in ${l.name} ›</a>`)}`,
+        buttons: html`${campaignSwitch(campaign, campaign.active ? campaignCalls(campaign, stats?.postedAt ?? null, ctx.now()) : null, "all", "campaign")}<a class="button" href="${base}/edit">Edit</a>`,
+        below: out.length ? html`${out.map((l) => html`<a class="button" href="${l.href}">Open in ${l.name} ›</a>`)}` : undefined,
       })}
       ${url.searchParams.has("switched") ? switchedNote(campaign) : ""}
       ${campaignFacts(campaign, {

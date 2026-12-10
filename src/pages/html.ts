@@ -94,7 +94,7 @@ nav.foot a{flex:1 1 0;display:flex;align-items:center;justify-content:center;min
 .u-hn{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
 .u-head h1,h1{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere}h1{margin:0 0 24px}.u-head h1{margin:0}
 .u-head .u-thumb{align-self:center}.u-head:has(>.u-thumb)>.u-hn{flex:1 1 200px}.u-head:has(>.u-thumb)>.u-hn>.u-fact{flex-basis:100%}
-.u-fact{font-size:13px;color:var(--ink3)}.u-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.u-head>.u-btns{margin-left:auto}
+.u-fact{font-size:13px;color:var(--ink3)}.u-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.u-head>.u-btns{margin-left:auto}.u-head>.u-btns.u-below{flex-basis:100%;margin-left:0}
 h2{font-size:17px;font-weight:650;margin:32px 0 12px}h3{font-size:15px;font-weight:650;margin:0 0 8px}
 
 /* A section: its label above in small capitals, the count after a dot, then one card. */
@@ -307,9 +307,12 @@ function moreMenu(current: Section): Html {
   return html`<details class="more"><summary aria-label="Setup, Settings and Sign out" title="Setup, Settings and Sign out">···</summary><div class="menu">${navLink("setup", "/setup", "Setup", current)}${navLink("settings", "/dashboard/settings", "Settings", current)}<form method="post" action="/logout"><button>Sign out</button></form></div></details>`;
 }
 
-/** The page head: its name, one small fact, and its buttons at the right, on the name's line. */
-export function pageHead(name: Html | string, o: { fact?: Html | string; buttons?: Html | string; lead?: Html } = {}): Html {
-  return html`<div class="u-head">${o.lead ?? ""}<div class="u-hn"><h1>${name}</h1>${o.fact ? html`<span class="u-fact">${o.fact}</span>` : ""}</div>${o.buttons ? html`<div class="u-btns">${o.buttons}</div>` : ""}</div>`;
+/**
+ * The page head: its name, one small fact, and its buttons at the right, on the name's line. `below`
+ * is a line of its own under them, left aligned, for links out that should not narrow the name.
+ */
+export function pageHead(name: Html | string, o: { fact?: Html | string; buttons?: Html | string; lead?: Html; below?: Html | string } = {}): Html {
+  return html`<div class="u-head">${o.lead ?? ""}<div class="u-hn"><h1>${name}</h1>${o.fact ? html`<span class="u-fact">${o.fact}</span>` : ""}</div>${o.buttons ? html`<div class="u-btns">${o.buttons}</div>` : ""}${o.below ? html`<div class="u-btns u-below">${o.below}</div>` : ""}</div>`;
 }
 
 /** A section: its label above in small capitals with the count after a dot, then what it holds. */

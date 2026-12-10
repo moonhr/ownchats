@@ -129,12 +129,15 @@ describe("finding a campaign from another app", () => {
   describe("on a campaign's page", () => {
     const head = async (id: number) => /<div class="u-head">.*?<\/div><\/div>/s.exec(await list(`/dashboard/campaigns/${id}`))?.[0] ?? "";
 
-    it("shows both buttons, in the head, opening in the same tab", async () => {
+    it("shows both buttons on their own line under the head's buttons, in the switcher's order, opening in the same tab", async () => {
       const id = await w.campaign({ name: "Notes", videoId: "SF-4", links: guideLink("notes-pack") });
       const h = await head(id);
       expect(h).toContain(`<a class="button" href="https://videos.example/videos/SF-4">Open in Video Place ›</a>`);
       expect(h).toContain(`<a class="button" href="https://guides.example/guides/view?g=notes-pack">Open in Guide Place ›</a>`);
       expect(h).not.toContain("target=");
+      const below = /<div class="u-btns u-below">(.*?)<\/div>/s.exec(h)?.[1] ?? "";
+      expect([...below.matchAll(/Open in ([^<]*) ›/g)].map((m) => m[1])).toEqual(["Video Place", "Guide Place"]);
+      expect(/<div class="u-btns">(.*?)<\/div>/s.exec(h)?.[1]).not.toContain("Open in");
     });
 
     it("shows no video button without a video id, and no guide button for a link that is no guide", async () => {
