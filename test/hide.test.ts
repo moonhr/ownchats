@@ -50,7 +50,7 @@ describe("Hide under To check", () => {
     const after = await page(cookie, res.headers.get("location")!);
     expect(after).toContain("Hidden on Instagram. Nothing was sent");
     expect(after).toContain("Undo</button>");
-    expect(after).toContain("To check (1)");
+    expect(after).toContain("To check<span> · 1</span>");
 
     // Gone from the list for good: hiding again, ignoring and answering all find nothing, and Meta isn't asked twice.
     const calls = w.meta.calls.filter((c) => c === "hideComment").length;

@@ -99,7 +99,7 @@ describe("answering a missed comment", () => {
 
     expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("1 comment to check");
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("To check (1)");
+    expect(page).toContain("To check<span> · 1</span>");
     expect(page).toContain("Close to AGENTS");
     expect(page).toContain('Add "AGNETS" and answer');
     expect(page).not.toContain("—");
@@ -114,7 +114,7 @@ describe("answering a missed comment", () => {
 
     const after = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
     expect(after).toContain(`Answered: the DM went to @${FAN.username}`);
-    expect(after).not.toContain("To check (");
+    expect(after).not.toContain("To check<span>");
 
     // A second click, or the same form sent again, sends nothing.
     const again = await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id });
@@ -187,7 +187,7 @@ describe("answering a missed comment", () => {
     await w.sendComment(c);
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("The campaign is off. Switch it on to answer these from OwnChats.");
+    expect(page).toContain("The campaign is off. Switch it on to answer these.");
     expect(page).not.toContain(">Answer</button>");
     const refused = await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id });
     expect(refused.headers.get("location")).toContain("problem=off");
@@ -213,9 +213,9 @@ describe("answering a missed comment", () => {
     const cookie = await w.signIn();
 
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("To check (1)"); // only the six-day-old one, for now
+    expect(page).toContain("To check<span> · 1</span>"); // only the six-day-old one, for now
     w.clock.advance(1.5 * DAY);
-    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).not.toContain("To check (");
+    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).not.toContain("To check<span>");
 
     const sent = w.meta.sent.length;
     const tries: Array<[string, string]> = [
@@ -260,7 +260,7 @@ describe("answering a missed comment", () => {
 
     const after = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
     expect(after).toContain("Marked as answered by hand. Nothing was sent.");
-    expect(after).toContain("To check (1)");
+    expect(after).toContain("To check<span> · 1</span>");
     const missed = await missedComments(await w.ctx(), await listCampaigns(env.DB, true));
     expect(missed.get(id)?.map((m) => m.id)).not.toContain(long.id);
     expect(after).toContain("by you, in Instagram");
@@ -282,7 +282,7 @@ describe("answering a missed comment", () => {
     await w.sendComment(w.comment("Did the agents list hold up for you after a week of using it?", FAN2));
     const cookie = await w.signIn();
     const before = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(before).toContain("To check (2)");
+    expect(before).toContain("To check<span> · 2</span>");
     expect(before).toContain("Ignore</button>");
 
     const res = await post(cookie, `/dashboard/campaigns/${id}/ignore`, { comment_id: near.id });
@@ -293,7 +293,7 @@ describe("answering a missed comment", () => {
 
     const after = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
     expect(after).toContain("Ignored. Nothing was sent.");
-    expect(after).toContain("To check (1)");
+    expect(after).toContain("To check<span> · 1</span>");
     const missed = await missedComments(await w.ctx(), await listCampaigns(env.DB, true));
     expect(missed.get(id)?.map((m) => m.id)).not.toContain(near.id);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM conversations").first()).toEqual({ n: 0 });

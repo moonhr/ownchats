@@ -32,7 +32,7 @@ describe("the app switcher", () => {
   it("shows the plain name, linking home, while no apps are set", async () => {
     const bar = await top();
     expect(bar).toContain(`<a class="brand" href="/" title="Home">OwnChats</a>`);
-    expect(bar).not.toContain("<details");
+    expect(bar).not.toContain(`<details class="apps"`);
   });
 
   it("opens the apps in their order, this one ticked and linking home, the others in the same tab", async () => {
@@ -50,7 +50,7 @@ describe("the app switcher", () => {
       expect(links).not.toContain("target=");
       expect(links.match(/class="tick"/g)).toHaveLength(1);
       // The rest of the bar stays as it was.
-      expect(bar).toContain(`<nav aria-label="Main">`);
+      expect(bar).toContain(`<nav class="tabs" aria-label="Main">`);
       expect(bar).toContain(`href="/setup"`);
       expect(bar).toContain(`<form method="post" action="/logout"><button>Sign out</button></form>`);
     }

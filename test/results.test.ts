@@ -89,8 +89,10 @@ describe("campaign results", () => {
     expect(page).not.toContain("<script>x</script>");
     expect(page).not.toContain("—");
     const skippedPage = await (await w.fetch(`/dashboard/campaigns/${id}?show=skipped`, { headers: { cookie } })).text();
-    expect(skippedPage).toContain("agents again");
-    expect(skippedPage).not.toContain("agents please");
+    // The table under Every comment; the head of the page quotes the last matching comment whatever the filter.
+    const skippedTable = skippedPage.slice(skippedPage.indexOf('<h2 id="comments">'));
+    expect(skippedTable).toContain("agents again");
+    expect(skippedTable).not.toContain("agents please");
   });
 
   it("count only matched comments for an all-posts campaign", async () => {

@@ -111,8 +111,8 @@ describe("a campaign on the next post", () => {
     expect(listed).toEqual({ posted_at: now - 5 * MINUTE, caption: "Five agents\nthat run my week. Comment AGENTS" });
 
     const cookie = await w.signIn();
-    const home = await (await w.fetch("/dashboard", { headers: { cookie } })).text();
-    expect(home).toContain("on Five agents that run my week");
+    const own = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
+    expect(own).toContain("on Five agents that run my week");
   });
 
   it("takes the post whose caption asks for its keyword, so two can wait at once", async () => {
@@ -258,7 +258,8 @@ describe("a campaign on the next post", () => {
     const id = await waiting();
     const cookie = await w.signIn();
     const pageText = async (path: string) => (await w.fetch(path, { headers: { cookie } })).text();
-    expect(await pageText("/dashboard")).toContain("on your next post (waiting for it)");
+    expect(await pageText("/dashboard")).toContain("Waiting for your next post");
+    expect(await pageText(`/dashboard/campaigns/${id}`)).toContain("on your next post (waiting for it)");
 
     w.meta.failNext("listMedia", new MetaError("Service temporarily unavailable", 503, 2));
     await w.cron();

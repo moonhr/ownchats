@@ -251,22 +251,22 @@ describe("time zone", () => {
     const text = async (path: string) => (await w.fetch(path, { headers: { cookie } })).text();
 
     expect(await text("/dashboard")).toContain("Times are in UTC");
-    expect(await text("/dashboard/activity")).toContain("2026-11-04 12:00 UTC");
+    expect(await text("/dashboard/activity")).toContain("Nov 4, 12:00 PM");
     const settings = await text("/dashboard/settings");
     expect(settings).toContain("<option selected>UTC</option>");
     expect(settings).toContain("<option>America/Toronto</option>");
 
     // A name Intl doesn't know is not saved.
     await w.fetch("/dashboard/settings/time-zone", form(cookie, { time_zone: "Mars/Olympus" }));
-    expect(await text("/dashboard/activity")).toContain("2026-11-04 12:00 UTC");
+    expect(await text("/dashboard/activity")).toContain("Nov 4, 12:00 PM");
 
     await w.fetch("/dashboard/settings/time-zone", form(cookie, { time_zone: "America/Toronto" }));
     expect(await text("/dashboard/settings")).toContain("<option selected>America/Toronto</option>");
     const home = await text("/dashboard");
     expect(home).not.toContain("Times are in UTC");
-    expect(home).toContain("Started 2026-11-04");
-    expect(home).toContain("Last webhook: 2026-11-04 07:00 EST");
-    expect(await text("/dashboard/activity")).toContain("2026-11-04 07:00 EST");
+    expect(home).toContain('title="Started Nov 4, ');
+    expect(home).toContain("Last webhook: Nov 4, 7:00 AM");
+    expect(await text("/dashboard/activity")).toContain("Nov 4, 7:00 AM");
   });
 });
 

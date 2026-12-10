@@ -22,7 +22,7 @@ async function toCheck(from: { id: string; username?: string }) {
   await w.sendComment(near);
   const cookie = await w.signIn();
   const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-  const section = page.slice(page.indexOf("To check ("));
+  const section = page.slice(page.indexOf("To check<span>"));
   return { near, section };
 }
 
@@ -34,7 +34,7 @@ describe("links under To check", () => {
 
   it("shows no profile link when the username is unknown", async () => {
     const { section } = await toCheck({ id: "900000000000009" });
-    expect(section).toContain("<b>Someone</b>");
+    expect(section).toContain("<b>Someone <span");
     expect(section).not.toContain("https://www.instagram.com/undefined/");
     expect(section).not.toMatch(/href="https:\/\/www\.instagram\.com\/[^"]*\/" target="_blank" rel="noopener noreferrer">@/);
   });

@@ -63,17 +63,17 @@ describe("people, not attempts", () => {
 
     const card = await (await w.fetch("/dashboard", { headers: { cookie } })).text();
     expect(card).toContain("<b>4</b> asked");
-    expect(card).toContain("<b>4</b> answered <span class=\"muted\">(1 by hand)</span>");
+    expect(card).toContain('<span title="3 by OwnChats, 1 by hand"><b>4</b> answered</span>');
     expect(card).toContain("<b>1</b> tapped");
-    expect(card).toContain("Waiting on you: 1</a>");
+    expect(card).toContain("1 person waiting on you");
     expect(card).not.toContain("DMs sent");
     expect(card).not.toContain("failed</div>");
-    expect(card).toContain("Agents library: 1 person tapped and got nothing");
+    expect(card).toContain('title="1 person tapped and got nothing">1 person waiting on Agents library</a>');
 
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
     expect(page).toContain("<b>4 asked</b>: 3 answered by OwnChats, 1 by hand,");
     expect(page).toContain("Instagram refused 3 people at some point: 1 got it on a retry, 1 answered by hand, 1 waiting.");
-    expect(page).toContain("What Instagram refused, attempt by attempt (for diagnosis)");
+    expect(page).toContain("What Instagram refused, attempt by attempt");
     expect(page).not.toContain("<h2>Comments</h2>");
   });
 

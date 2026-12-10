@@ -36,75 +36,185 @@ export function raw(s: string): Html {
   return new Html(s);
 }
 
+// System fonts only: the page's content policy loads nothing else.
+const MONO = `ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace`;
+
+/**
+ * The look, shared with the owner's other apps (docs/ui-rules.md): their tokens, light and dark, their
+ * type scale (26 page name, 22 tile number, 17 section title, 15 row, 13 status and button, 12 label;
+ * weights 400, 650, 750), spaces of 4, 8, 12, 16 and 24, and corners of 12 on a card, 8 on a button or
+ * a field. Every colour, size and space lives here, never in a page. Teal means "running on its own":
+ * an active campaign's switch, and the O of the app switcher.
+ */
 const STYLE = `
-:root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#78716c;--line:#e7e5e4;--card:#fff;--accent:#0f766e;--ok:#15803d;--bad:#b91c1c;--warn:#b45309}
-@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--fg:#f5f5f4;--muted:#a8a29e;--line:#292524;--card:#1c1917;--accent:#2dd4bf;--ok:#4ade80;--bad:#f87171;--warn:#fbbf24}}
-*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:860px;margin:0 auto;padding:24px 16px 64px}
-header.top{display:flex;gap:8px 20px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:10px 16px}
-header.top .brand{font-size:18px;font-weight:700;color:var(--fg);text-decoration:none;white-space:nowrap}
-header.top nav{display:flex;gap:2px;flex-wrap:wrap}header.top nav a{padding:4px 10px;border-radius:6px;color:var(--muted);text-decoration:none;font-weight:500}
-header.top nav a:hover{color:var(--fg);background:var(--line)}header.top nav a[aria-current]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:600}
-header.top .end{margin-left:auto;display:flex;gap:2px;align-items:center}header.top .end form{margin:0}
-header.top .end button{background:transparent;border:0;color:var(--muted);padding:4px 10px;font-size:14px}header.top .end button:hover{color:var(--fg)}
-header.top .end nav a{font-size:14px}
-.apps{position:relative;flex:none}.apps>summary{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 8px 0 4px;margin-left:-4px;border-radius:8px;list-style:none;cursor:pointer;font-size:18px;font-weight:700;color:var(--fg);white-space:nowrap}
-.apps>summary::-webkit-details-marker{display:none}.apps>summary:hover,.apps[open]>summary{background:var(--line)}
-.apps .am{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;border-radius:6px;background:var(--line);color:var(--muted);font-size:13px;font-weight:700}.apps .am.on{background:var(--accent);color:var(--card)}
-.apps svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.apps[open] .chev{transform:rotate(180deg)}.apps .tick{stroke:var(--accent);margin-left:auto}
-.apps .menu{position:absolute;left:0;top:calc(100% + 4px);z-index:6;width:280px;max-width:calc(100vw - 24px);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 8px 24px rgb(0 0 0/.12)}
-.apps .menu a{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--fg);text-decoration:none}.apps .menu a:hover,.apps .menu a[aria-current]{background:color-mix(in srgb,var(--accent) 10%,transparent)}
-.apps .al{display:flex;flex-direction:column;line-height:1.3}.apps .al b{font-size:15px;font-weight:600}.apps .al small{font-size:13px;color:var(--muted)}
-@media (max-width:600px){.apps .an,.apps .chev{display:none}.apps>summary{min-width:44px;min-height:44px;justify-content:center;padding:0;margin:0}}
-a{color:var(--accent)}h1{font-size:26px;margin:8px 0 16px}h2{font-size:20px;margin:28px 0 8px}h3{font-size:17px;margin:0 0 6px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
-.muted{color:var(--muted)}.small{font-size:14px}
-.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
-.step{display:flex;gap:12px}.step .mark{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;border:2px solid var(--line)}
-.step.done .mark{border-color:var(--ok);color:var(--ok)}.step.todo .mark{border-color:var(--warn);color:var(--warn)}.step.fail .mark{border-color:var(--bad);color:var(--bad)}
-.step .body{flex:1;min-width:0}
-.copy{display:flex;gap:6px;margin:6px 0;align-items:center}.copy code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
-button,.button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
-button.secondary,.button.secondary{background:transparent;color:var(--accent)}button.danger{background:var(--bad);border-color:var(--bad)}
-.choices{margin:8px 0 4px}.choices form{margin:0;gap:6px}.choices select{width:auto;max-width:100%;padding:5px 8px}.choices button{padding:5px 12px}
-input[type=text],input[type=password],input[type=url],input[type=email],textarea,select{font:inherit;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
-textarea{min-height:80px}label{display:block;margin:12px 0 4px;font-weight:600}label.inline{display:flex;gap:8px;align-items:center;font-weight:400}
-.hint{font-size:14px;color:var(--muted);margin:2px 0 0}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:13px;border:1px solid var(--line)}
-.pill.sent,.pill.saved,.pill.received{color:var(--ok);border-color:var(--ok)}.pill.failed{color:var(--bad);border-color:var(--bad)}.pill.skipped,.pill.queued{color:var(--muted)}
-button.switch{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 5px;border-radius:999px;font-size:13px;line-height:1.3;background:transparent;color:var(--muted);border-color:var(--muted)}
-button.switch::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--muted)}
-button.switch.on{flex-direction:row-reverse;padding:4px 5px 4px 10px;color:var(--ok);border-color:var(--ok)}button.switch.on::before{background:var(--ok)}
-.errors{border-color:var(--bad)}.notice{border-color:var(--warn)}
-.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}table.figures{max-width:480px}
-.campaign{align-items:flex-start;flex-wrap:nowrap}.campaign>.body{flex:1;min-width:0}
-.campaign.off{background:transparent;border-style:dashed}.pill.off{color:var(--warn);border-color:var(--warn);font-weight:600}.campaign.off>.cover,.campaign.off .body>:not(.row):not([role=status]),.campaign.off h3{opacity:.55}
-.recent{margin:4px 0 6px;display:flex;flex-wrap:wrap;gap:4px 16px}
-.funnel{margin:6px 0 0;display:flex;flex-wrap:wrap;gap:2px 14px}.funnel b{font-size:16px}
-.pill.quiet{color:var(--muted);border-color:var(--muted);border-style:dashed}.pill.trial{font-weight:600;vertical-align:middle}h1 .pill.trial,h3 .pill.trial{font-size:13px}
-.dm-chart{vertical-align:middle;margin-left:4px;fill:var(--accent);stroke:var(--line)}.dm-chart rect{stroke:none}
-.status-note{margin:-8px 0 12px}.status-note.muted a{color:inherit}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--muted)}.dot.warn{background:var(--warn)}
-.list-head{align-items:center;margin:4px 0}.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{padding:2px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--fg)}.chip.current{border-color:var(--accent);color:var(--accent);font-weight:600}
-.cover{flex:none;width:64px;height:114px;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}.cover img{display:block;width:100%;height:100%;object-fit:cover}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px}.stats div{border:1px solid var(--line);border-radius:8px;padding:8px}.stats b{display:block;font-size:22px}
+:root{color-scheme:light dark;--sheet:#f6f4ee;--card:#fff;--card2:#ebe8df;--line:#e2dfd5;--ln2:#b3afa2;--ink:#1b1a17;--ink2:#48463f;--ink3:#6b685e;--pencil:#b84218;--teal:#0b7561;--amber:#915c00;--bad:#b3261e;--band:rgba(27,26,23,.11);--up:#3b6d11}
+@media (prefers-color-scheme:dark){:root{--sheet:#100f0d;--card:#1b1a17;--card2:#2a2925;--line:#2e2d28;--ln2:#57554d;--ink:#f5f3ed;--ink2:#c2bfb5;--ink3:#9c998f;--pencil:#ff7a4d;--teal:#5ccdb5;--amber:#f2b33d;--bad:#f87171;--band:rgba(245,243,237,.14);--up:#97c459}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--sheet);color:var(--ink);font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+b,strong,th{font-weight:650}h1,h2,h3,p{margin:0}p+p{margin-top:8px}ul{margin:8px 0;padding-left:24px}li+li{margin-top:4px}
+a{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}a:hover{text-decoration-thickness:2px}
+code,.mono{font-family:${MONO};font-size:12px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+main{max-width:804px;margin:0 auto;padding:24px 24px 48px}
+body.nav main{max-width:1148px;padding:24px 24px 48px}body.nav main:not(.wide)>*{max-width:756px}
+@media (max-width:899.98px){body.nav main{padding:16px 16px calc(84px + env(safe-area-inset-bottom))}}
+@media (max-width:520px){main{padding:16px 16px 48px}}
+
+/* The top bar: the app's name opening the switcher, tabs for places, "···" for Setup, Settings and Sign out. */
+header.top{display:flex;align-items:center;gap:24px;height:56px;padding:0 24px;border-bottom:1px solid var(--line)}
+header.top .brand{font-size:15px;font-weight:750;letter-spacing:-.01em;color:var(--ink);text-decoration:none;white-space:nowrap}
+header.top nav.tabs{display:flex;gap:4px}header.top nav.tabs a{padding:7px 12px;border-radius:8px;font-size:13px;color:var(--ink2);text-decoration:none}
+header.top nav.tabs a:hover{background:var(--card2);color:var(--ink)}header.top nav.tabs a[aria-current]{background:var(--card2);color:var(--ink);font-weight:650}
+header.top .gr{flex:1}
+nav.foot{display:none}
+@media (max-width:899.98px){header.top{height:auto;min-height:56px;padding:4px 8px 4px 16px;gap:8px}header.top nav.tabs{display:none}
+nav.foot{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:space-evenly;border-top:1px solid var(--line);background:var(--sheet);padding-bottom:env(safe-area-inset-bottom)}
+nav.foot a{flex:1 1 0;display:flex;align-items:center;justify-content:center;min-height:52px;font-size:12px;color:var(--ink3);text-decoration:none}nav.foot a[aria-current]{color:var(--ink);font-weight:650}}
+
+.apps{position:relative;flex:none}.apps>summary{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 8px 0 4px;margin-left:-4px;border-radius:8px;list-style:none;cursor:pointer;font-size:15px;font-weight:750;letter-spacing:-.01em;color:var(--ink);white-space:nowrap}
+.apps>summary::-webkit-details-marker{display:none}.apps>summary:hover,.apps[open]>summary{background:var(--card2)}
+.apps .am{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;border-radius:8px;background:var(--card2);color:var(--ink2);font-size:13px;font-weight:750}.apps .am.on{background:var(--teal);color:var(--sheet)}
+.apps svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--ink3);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.apps[open] .chev{transform:rotate(180deg)}.apps .tick{stroke:var(--teal);margin-left:auto}
+.apps .menu{position:absolute;left:0;top:calc(100% + 4px);z-index:6;width:280px;max-width:calc(100vw - 24px);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;box-shadow:0 8px 24px var(--band)}
+.apps .menu a{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--ink);text-decoration:none}.apps .menu a:hover,.apps .menu a[aria-current]{background:var(--card2)}
+.apps .al{display:flex;flex-direction:column}.apps .al b{font-size:15px;font-weight:650}.apps .al small{font-size:13px;color:var(--ink3)}
+@media (max-width:899.98px){.apps .an,.apps .chev{display:none}.apps>summary{min-width:44px;min-height:44px;justify-content:center;padding:0;margin:0}}
+
+.more{position:relative;flex:none}.more>summary{display:flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;padding:0 8px;border-radius:8px;list-style:none;cursor:pointer;font-size:17px;font-weight:750;letter-spacing:1px;color:var(--ink2)}
+.more>summary::-webkit-details-marker{display:none}.more>summary:hover,.more[open]>summary,.more:has([aria-current])>summary{background:var(--card2);color:var(--ink)}
+.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:6;min-width:180px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;box-shadow:0 8px 24px var(--band)}
+.more .menu a,.more .menu button{display:flex;align-items:center;justify-content:flex-start;width:100%;min-height:36px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:400;text-align:left;text-decoration:none;cursor:pointer;white-space:nowrap}
+.more .menu a:hover,.more .menu button:hover,.more .menu a[aria-current]{background:var(--card2)}.more .menu a[aria-current]{font-weight:650}.more .menu form{margin:0}
+@media (max-width:899.98px){.more>summary{min-width:44px;min-height:44px}.more .menu a,.more .menu button{min-height:44px}}
+
+/* The page head: its name, one small fact, and its buttons at the right. */
+.u-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 24px;min-height:36px}
+.u-hn{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
+.u-head h1,h1{font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere}h1{margin:0 0 24px}.u-head h1{margin:0}
+.u-head .u-thumb{align-self:center}.u-head:has(>.u-thumb)>.u-hn{flex:1 1 200px}.u-head:has(>.u-thumb)>.u-hn>.u-fact{flex-basis:100%}
+.u-fact{font-size:13px;color:var(--ink3)}.u-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.u-head>.u-btns{margin-left:auto}
+h2{font-size:17px;font-weight:650;margin:32px 0 12px}h3{font-size:15px;font-weight:650;margin:0 0 8px}
+
+/* A section: its label above in small capitals, the count after a dot, then one card. */
+.u-sec{margin:0 0 24px}.u-lab{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:24px 4px 8px}.u-sec>.u-lab:first-child,.u-sec>.u-tabs+.u-lab{margin-top:0}
+.u-lab h2{flex:1 0 auto;margin:0;font-size:12px;font-weight:650;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em}.u-hint{font-size:13px;color:var(--ink3)}
+.u-card,.card{background:var(--card);border:1px solid var(--line);border-radius:12px}.u-card{overflow:hidden}.u-pad,.card{padding:16px}
+.card{position:relative;margin:0 0 24px}.card>h3:first-child{position:absolute;left:4px;top:-28px;font-size:12px;font-weight:650;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
+.card:has(>h3:first-child){margin-top:40px}.card .card{margin:12px 0 0}.card.notice{border-color:var(--amber)}.card.errors{border-color:var(--bad)}.card.errors li,.card.errors p{color:var(--bad);font-weight:650}
+.card>:last-child{margin-bottom:0}.card h3:not(:first-child){margin-top:16px}
+
+/* Rows: a picture or mark, a title with one status line, and one thing at the right. The whole row opens its page. */
+.u-list{list-style:none;margin:0;padding:0}.u-row{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 16px;border-top:1px solid var(--line);margin:0}.u-row:first-child{border-top:0}
+.u-row.u-open{isolation:isolate}.u-row.u-open:hover::before{content:"";position:absolute;inset:4px 8px;z-index:-1;border-radius:8px;background:var(--band)}
+.u-t{flex:1;min-width:0}.u-t>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15px;font-weight:650}
+.u-rl{color:inherit;text-decoration:none}.u-rl::after{content:"";position:absolute;inset:0}.u-rl:hover{text-decoration:underline}
+.u-row .u-btn,.u-row form,.u-row .u-chk,.u-row button{position:relative;z-index:1;flex:none}
+.u-t>b .u-fact{font-weight:400}.u-st{display:block;font-size:13px;color:var(--ink3)}.u-st.u-warn{color:var(--amber)}.u-st b{color:var(--ink2);font-weight:650}
+.u-id{font-family:${MONO};font-size:12px;font-weight:400;color:var(--ink3);margin-right:8px}
+.u-row.u-off .u-t>b{color:var(--ink3);font-weight:400}.u-row.u-off .u-thumb{opacity:.5}
+.u-thumb{flex:none;display:block;width:36px;height:64px;border-radius:8px;overflow:hidden;background:var(--card2)}.u-thumb img{display:block;width:100%;height:100%;object-fit:cover}.u-thumb.u-none{background:none}@media (max-width:520px){.u-thumb.u-none{display:none}}
+.u-go{flex:none;color:var(--ink3);font-size:17px}
+.u-counts{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:4px;font-size:13px;color:var(--ink3)}.u-counts b{color:var(--ink);font-weight:650}
+.u-chk{display:inline-block;padding:0 8px;border:1px solid var(--amber);border-radius:999px;font-size:12px;font-weight:650;line-height:20px;color:var(--amber);text-decoration:none;white-space:nowrap;vertical-align:1px;margin-left:8px}.u-chk:hover{background:var(--band)}@media (max-width:520px){.u-chk{position:relative}.u-chk::after{content:"";position:absolute;inset:-11px -4px}}
+.u-mk{flex:none;width:24px;height:24px;display:inline-grid;place-items:center}.u-mk i{box-sizing:border-box;width:14px;height:14px;border-radius:50%}.u-mk-yours i{border:2px solid var(--pencil)}.u-mk-failed i{background:var(--bad)}.u-mk-warn i{border:2px solid var(--amber)}
+.u-empty{margin:0 0 16px;font-size:15px;color:var(--ink3)}.u-card .u-empty{margin:0;padding:12px 16px}
+.u-quiet{margin:0 0 16px;font-size:13px;color:var(--ink3)}
+
+/* Tabs: a name and its count, the chosen one underlined in ink. */
+.u-tabs{display:flex;gap:24px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;box-shadow:inset 0 -1px 0 var(--line);margin:0 0 16px}.u-tabs::-webkit-scrollbar{display:none}
+.u-tab{flex:none;display:inline-flex;align-items:center;gap:4px;height:36px;border-bottom:2px solid transparent;color:var(--ink2);text-decoration:none;font-size:15px;line-height:1}.u-tab:hover{color:var(--ink);text-decoration:none}
+.u-tc{font-size:13px;color:var(--ink3)}.u-tab.u-zero{color:var(--ink3)}.u-tab.u-on{color:var(--ink);border-bottom-color:var(--ink)}
+@media (max-width:520px){.u-tab{height:44px}}
+
+/* Buttons: one filled in ink per view, every other outlined. 36 high, 44 on a phone. */
+button,.button,.u-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--ln2);background:none;color:var(--ink);font:inherit;font-size:13px;font-weight:650;line-height:1.2;white-space:nowrap;text-decoration:none;cursor:pointer;vertical-align:middle}
+button:hover,.button:hover,.u-btn:hover{background:var(--card2);text-decoration:none}button:disabled{color:var(--ink3);border-color:var(--line);cursor:default;background:none}
+.primary,.u-filled{background:var(--ink);border-color:var(--ink);color:var(--sheet)}.primary:hover,.u-filled:hover{background:var(--ink2);border-color:var(--ink2)}
+@media (max-width:520px){button,.button,.u-btn{min-height:44px}}
+form{margin:0}form.row,p.row,.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.row>h1,.row>h3{flex:1 1 auto}
+p.row,form.row{margin-top:12px}
+main>p:not(.status-note):not(.u-quiet):not(.u-empty){margin:0 0 16px}
+@media (max-width:520px){form.card>p.row>button.primary{flex:1 1 100%}}
+
+/* The switch on a campaign: teal while it runs on its own. */
+button.switch{position:relative;width:44px;min-height:28px;height:28px;padding:0;border:0;border-radius:999px;background:var(--ln2);font-size:0;color:transparent;flex:none}
+button.switch::before{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:var(--card);transition:transform .15s}
+button.switch::after{content:"";position:absolute;inset:-8px 0}button.switch.on{background:var(--teal)}button.switch.on::before{transform:translateX(16px)}button.switch:hover{background:var(--ink3)}button.switch.on:hover{background:var(--teal)}
+@media (max-width:520px){form.switch-form{display:flex;align-items:center;min-height:44px}}
+
+/* Fields: the label over it, 15 (16 on a phone so the page does not zoom). */
+input[type=text],input[type=password],input[type=url],input[type=email],input[type=number],textarea,select{font:inherit;font-size:15px;width:100%;min-height:36px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--sheet);color:var(--ink)}
+@media (max-width:520px){input[type=text],input[type=password],input[type=url],input[type=email],input[type=number],textarea,select{font-size:16px;min-height:44px}}
+textarea{min-height:80px;line-height:1.4}select{width:auto;max-width:100%}
+label{display:block;margin:16px 0 4px;font-size:13px;font-weight:650}
+.card>label:first-child,form.card>label:first-child,form.card>input[type=hidden]:first-child+label{margin-top:0}
+label.inline{display:flex;gap:8px;align-items:flex-start;margin:8px 0;font-size:15px;font-weight:400}label.inline input{margin:3px 0 0;accent-color:var(--ink)}
+input[type=checkbox],input[type=radio]{width:16px;height:16px;flex:none;accent-color:var(--ink)}
+@media (max-width:520px){label.inline{min-height:44px;align-items:center}label.inline input{margin:0}}
+.hint{font-size:13px;color:var(--ink3);margin:4px 0 0}
+
+.muted{color:var(--ink3)}.small{font-size:13px}.ok{color:var(--up)}.bad{color:var(--bad)}.warn{color:var(--amber)}
+
+/* Folds: one line with the down arrow. */
+details>summary{cursor:pointer}details.u-fold{margin:12px 0}details.u-fold>summary,main details:not(.apps):not(.more)>summary{display:flex;align-items:center;gap:8px;min-height:36px;list-style:none;font-size:13px;font-weight:650;color:var(--ink2)}
+main details:not(.apps):not(.more)>summary::-webkit-details-marker{display:none}
+main details:not(.apps):not(.more)>summary::after{content:"";width:8px;height:8px;margin:0 4px 4px auto;border:solid var(--ink3);border-width:0 1.8px 1.8px 0;transform:rotate(45deg);transition:transform .15s;flex:none}
+main details[open]:not(.apps):not(.more)>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
+@media (max-width:520px){main details:not(.apps):not(.more)>summary{min-height:44px}}
+details.u-fold>.hint,details.u-fold>p{margin-top:4px}
+
+/* Tables: a card of rows, the columns named once; scrolling sideways on a phone. */
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:15px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;font-weight:650;color:var(--ink3);white-space:nowrap;vertical-align:bottom}
+tbody tr:last-child td{border-bottom:0}th:first-child,td:first-child{padding-left:16px}th:last-child,td:last-child{padding-right:16px}
+td.num,th.num{text-align:right}table.figures{max-width:480px}
+@media (max-width:520px){table{display:block;overflow-x:auto}}
+
+.pill,.u-pill{display:inline-block;padding:0 8px;border:1px solid var(--ln2);border-radius:999px;font-size:12px;font-weight:400;line-height:20px;color:var(--ink3);white-space:nowrap;vertical-align:1px}
+.u-t .u-pill{margin-left:8px}.u-t>b>.u-fact{white-space:nowrap}
+.pill.sent,.pill.saved,.pill.received{color:var(--up);border-color:var(--up)}.pill.failed{color:var(--bad);border-color:var(--bad)}.pill.skipped,.pill.queued{color:var(--ink3)}
+.pill.off{color:var(--ink3)}.pill.quiet{color:var(--amber);border-color:var(--amber)}
+
+/* Setup's steps: a mark per step, done in green, his to do in orange, failed in red. */
+.step{display:flex;gap:12px}.step .mark{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:750;border:2px solid var(--ln2);color:var(--ink3)}
+.step.done .mark{border-color:var(--up);background:var(--up);color:var(--card)}.step.todo .mark{border-color:var(--pencil);color:var(--pencil)}.step.fail .mark{border-color:var(--bad);background:var(--bad);color:var(--card)}
+.step .body{flex:1;min-width:0}.step .body>h3{font-size:17px;margin:0 0 8px}section.card.step{margin:0 0 12px}
+.copy{display:flex;gap:8px;margin:8px 0;align-items:center}.copy code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--sheet)}
+.choices{margin:8px 0 0}.choices select{min-height:36px}
+
+.dms{display:inline-flex;align-items:flex-end;gap:12px}.dm-chart{fill:var(--ln2)}.dm-chart rect.now{fill:var(--ink)}
+.status-note{margin:-12px 0 16px;font-size:13px;color:var(--ink3)}.status-note a{color:inherit}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px;background:var(--ink3)}.dot.warn{background:var(--amber)}
+/* Tiles: a label, then one number. The same width, filling the row. */
+.u-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:0 0 8px}
+.u-tile{display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);min-width:0}
+.u-tl{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink3)}.u-tl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u-tile b{font-size:22px;font-weight:750;letter-spacing:-.02em;line-height:1.15}
+/* Facts: a label and its value, a line each. */
+.u-facts{margin:0 0 16px}.u-facts>div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 16px;padding:8px 16px;border-top:1px solid var(--line)}.u-facts>div:first-child{border-top:0}
+.u-facts dt{font-size:13px;color:var(--ink3)}.u-facts dd{margin:0;font-size:15px;overflow-wrap:anywhere}.u-facts dd .u-fact{margin-left:4px}
+@media (max-width:520px){.u-facts>div{grid-template-columns:1fr;gap:0}}
+.u-card:has(details.more[open]){overflow:visible}.u-row .more{position:relative;z-index:2}.u-row>.u-btns{flex:none;position:relative;z-index:1}
+.facts{margin:0 0 24px;font-size:13px;color:var(--ink3)}.facts p+p{margin-top:4px}.facts b{color:var(--ink2)}
+.u-gap{margin-top:12px}.u-grow{flex:1 1 auto;min-width:0}.u-wrap{overflow-wrap:anywhere}.u-nw{white-space:nowrap;width:1%}
+.u-linkrow{display:flex;flex-wrap:wrap;gap:0 12px;align-items:flex-end}.u-linkrow>div{flex:2 1 220px}.u-linkrow>div+div{flex:1 1 140px}
+.u-postpick img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex:none}
 `;
 
-// Escape or a press outside closes the app switcher.
-const APPS_SCRIPT = `const shutApps=k=>document.querySelectorAll('details.apps[open]').forEach(d=>{if(!k||!d.contains(k))d.open=false});document.addEventListener('click',e=>shutApps(e.target));addEventListener('keydown',e=>{if(e.key==='Escape')shutApps(null)});`;
+// Escape or a press outside closes the app switcher and the "···" menu.
+const MENUS_SCRIPT = `const shutMenus=k=>document.querySelectorAll('details.apps[open],details.more[open]').forEach(d=>{if(!k||!d.contains(k))d.open=false});document.addEventListener('click',e=>shutMenus(e.target));addEventListener('keydown',e=>{if(e.key==='Escape')shutMenus(null)});`;
 
 const COPY_SCRIPT = `document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;navigator.clipboard.writeText(b.getAttribute('data-copy')).then(()=>{const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)})});`;
 
 /** A section of the signed-in pages; the header marks the one being shown. */
 export type Section = "campaigns" | "leads" | "activity" | "settings" | "setup";
 
+/** The places, as tabs in the top bar and in the foot menu on a phone. Setup and Settings sit in the "···" menu. */
 const SECTIONS: [Section, string, string][] = [
   ["campaigns", "/dashboard", "Campaigns"],
   ["leads", "/dashboard/leads", "Leads"],
   ["activity", "/dashboard/activity", "Activity"],
-  ["settings", "/dashboard/settings", "Settings"],
 ];
 
 function navLink(section: Section, href: string, label: string, current: Section): Html {
@@ -169,19 +279,33 @@ export function brand(apps: AppLink[] | null): Html {
   )}</div></details>`;
 }
 
-export function page(title: string, body: Html, opts: { nav?: Section; head?: Html; apps?: unknown } = {}): Response {
+/** The "···" menu at the right of the top bar: Setup, Settings, and Sign out, which stays a form. */
+function moreMenu(current: Section): Html {
+  return html`<details class="more"><summary aria-label="Setup, Settings and Sign out" title="Setup, Settings and Sign out">···</summary><div class="menu">${navLink("setup", "/setup", "Setup", current)}${navLink("settings", "/dashboard/settings", "Settings", current)}<form method="post" action="/logout"><button>Sign out</button></form></div></details>`;
+}
+
+/** The page head: its name, one small fact, and its buttons at the right, on the name's line. */
+export function pageHead(name: Html | string, o: { fact?: Html | string; buttons?: Html | string; lead?: Html } = {}): Html {
+  return html`<div class="u-head">${o.lead ?? ""}<div class="u-hn"><h1>${name}</h1>${o.fact ? html`<span class="u-fact">${o.fact}</span>` : ""}</div>${o.buttons ? html`<div class="u-btns">${o.buttons}</div>` : ""}</div>`;
+}
+
+/** A section: its label above in small capitals with the count after a dot, then what it holds. */
+export function section(label: string, body: Html, o: { id?: string; count?: number; hint?: Html | string } = {}): Html {
+  return html`<section class="u-sec"${o.id ? html` id="${o.id}"` : ""}><div class="u-lab"><h2>${label}${o.count !== undefined ? html`<span> · ${o.count}</span>` : ""}</h2>${o.hint ? html`<span class="u-hint">${o.hint}</span>` : ""}</div>${body}</section>`;
+}
+
+export function page(title: string, body: Html, opts: { nav?: Section; head?: Html; apps?: unknown; wide?: boolean } = {}): Response {
   const current = opts.nav;
   const apps = current ? parseApps(opts.apps) : null;
   // Home is "/", which sends the owner to the dashboard, or to setup while nothing is connected.
   const nav = current
     ? html`<header class="top">${brand(apps)}
-        <nav aria-label="Main">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav>
-        <div class="end"><nav aria-label="Account">${navLink("setup", "/setup", "Setup", current)}</nav>
-        <form method="post" action="/logout"><button>Sign out</button></form></div></header>`
+        <nav class="tabs" aria-label="Main">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav><span class="gr"></span>${moreMenu(current)}</header>`
     : "";
+  const foot = current ? html`<nav class="foot" aria-label="Pages">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav>` : "";
   const doc = html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">${FAVICON}<title>${title}</title><style>${raw(STYLE)}</style>${opts.head ?? ""}</head>
-<body>${nav}<main>${body}</main><script>${raw(COPY_SCRIPT)}${apps ? raw(APPS_SCRIPT) : ""}</script></body></html>`;
+<body${current ? raw(' class="nav"') : ""}>${nav}<main${opts.wide ? raw(' class="wide"') : ""}>${body}</main>${foot}<script>${raw(COPY_SCRIPT)}${current ? raw(MENUS_SCRIPT) : ""}</script></body></html>`;
   return new Response(doc.value, {
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -199,7 +323,7 @@ export function page(title: string, body: Html, opts: { nav?: Section; head?: Ht
 }
 
 export function copyField(value: string): Html {
-  return html`<div class="copy"><code>${value}</code><button type="button" class="secondary" data-copy="${value}">Copy</button></div>`;
+  return html`<div class="copy"><code>${value}</code><button type="button" data-copy="${value}">Copy</button></div>`;
 }
 
 export function redirect(location: string, headers: Record<string, string> = {}): Response {
@@ -226,11 +350,18 @@ function partsIn(ms: number, tz: string): Record<string, string> {
   return Object.fromEntries(f.formatToParts(ms).map((p) => [p.type, p.value]));
 }
 
-/** A time in the owner's zone (timeZoneOf): "2026-11-06 09:03 EST". */
-export function fmtTime(ms: number | null | undefined, tz: string): string {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A time in the owner's zone (timeZoneOf), as the owner's other apps write it: "Nov 6, 9:03 AM".
+ * Given now, a time from another year names it: "Nov 6, 2025, 9:03 AM".
+ */
+export function fmtTime(ms: number | null | undefined, tz: string, now?: number): string {
   if (!ms) return "";
   const p = partsIn(ms, tz);
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} ${p.timeZoneName}`;
+  const h = Number(p.hour);
+  const year = now !== undefined && partsIn(now, tz).year !== p.year ? `, ${p.year}` : "";
+  return `${MONTHS[Number(p.month) - 1]} ${Number(p.day)}${year}, ${h % 12 || 12}:${p.minute} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** The day in the owner's zone: "2026-11-06". */

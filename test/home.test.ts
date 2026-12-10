@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCampaign } from "../src/campaigns";
 import { MetaError, type Media } from "../src/meta/client";
+import { fmtTime } from "../src/pages/html";
 import { saveSettings } from "../src/settings";
 import { DAY, HOUR, MINUTE } from "../src/time";
 import { BASE, FAN, FAN2, OTHER_POST, REEL, setupWorld } from "./helpers";
@@ -28,8 +29,8 @@ const media = (id: string, timestamp: number, caption: string): Media => ({
 const waiting = (overrides = {}) => w.campaign({ mediaId: null, mediaLabel: null, nextPostAfter: w.clock.now(), ...overrides });
 
 const home = async () => (await w.fetch("/dashboard", { headers: { cookie } })).text();
-const strip = (page: string) => /<div class="card notice" id="needs-you">.*?<\/ul><\/div>/s.exec(page)?.[0] ?? "";
-const entries = (page: string) => /<div id="no-campaign">.*?(?=<div class="card row campaign"(?! untaken)|<details|<\/main>)/s.exec(page)?.[0] ?? "";
+const strip = (page: string) => /<section class="u-sec" id="needs-you">.*?<\/ul><\/section>/s.exec(page)?.[0] ?? "";
+const entries = (page: string) => /<section class="u-sec" id="no-campaign">.*?<\/section>/s.exec(page)?.[0] ?? "";
 const postForm = (path: string, values: Record<string, string>, headers: Record<string, string>) =>
   w.fetch(path, { method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(values) });
 const dismiss = (mediaId: string, headers: Record<string, string> = { cookie, origin: BASE }) => postForm("/dashboard/posts/dismiss", { media_id: mediaId }, headers);
@@ -62,9 +63,9 @@ describe("what needs you", () => {
 
     const shown = strip(await home());
     expect(shown).toContain(`href="/dashboard/campaigns/${agents}#to-check">2 comments to check on Agents library</a>`);
-    expect(shown).toContain("(oldest: 1 day left to answer)");
+    expect(shown).toContain('2 comments to check on Agents library</a></b><span class="u-st">1 d left</span>');
     expect(shown).toContain(`href="/dashboard/campaigns/${setup}#to-check">1 comment to check on Setup guide</a>`);
-    expect(shown).toContain("(6 days left to answer)");
+    expect(shown).toContain('1 comment to check on Setup guide</a></b><span class="u-st">6 d left</span>');
     expect(shown.indexOf("Agents library")).toBeLessThan(shown.indexOf("Setup guide"));
   });
 
@@ -100,7 +101,7 @@ describe("what needs you", () => {
     const page = await home();
     expect(page).toMatch(/<p class="small status-note" title="Meta's readings: [^"]*app 81%[^"]*"><span class="dot warn" aria-hidden="true"><\/span>Instagram's limit is at 81%\. OwnChats checks for missed comments less often; DMs still go first\.<\/p>/);
     // Its own line, not a clause of the connected line.
-    expect(page).toMatch(/Connected to Instagram as @\w+\.<\/span>(?: Times are in UTC: <a [^>]+>[^<]+<\/a>\.)?<\/p><p class="small status-note"/);
+    expect(page).toMatch(/Connected to Instagram as @\w+\.<\/span>(?: Times are in UTC: <a [^>]+>[^<]+<\/a>\.)?<\/span><\/div><div class="u-btns">.*?<\/div><\/div>\s*<p class="small status-note"/s);
   });
 
   it("shows a check that failed, escaped, only while that check still runs", async () => {
@@ -108,20 +109,20 @@ describe("what needs you", () => {
     await problem({ last_poll_problem: `${at}|Meta said <b>no</b>`, next_post_problem: `${at}|Meta said maybe` });
     await w.campaign();
     let shown = strip(await home());
-    expect(shown).toContain("The last check for missed comments failed");
+    expect(shown).toContain("Check for missed comments failed");
     expect(shown).toContain("Meta said &lt;b&gt;no&lt;/b&gt;");
     expect(shown).not.toContain("your next post");
 
     await env.DB.prepare("DELETE FROM campaigns").run();
     await waiting();
     shown = strip(await home());
-    expect(shown).toContain("The last look for your next post failed");
+    expect(shown).toContain("Look for your next post failed");
     expect(shown).not.toContain("missed comments");
   });
 });
 
 describe("a post no waiting campaign attached to", () => {
-  const POINTER = `<a href="#no-campaign">A post went up with no campaign</a>`;
+  const POINTER = `<a href="#no-campaign">A post has no campaign</a>`;
 
   it("is an entry in the list, pointed to from Needs you, until its caption asks for the keyword", async () => {
     const id = await waiting();
@@ -343,7 +344,7 @@ describe("the on/off switch", () => {
 });
 
 describe("the order of the list", () => {
-  const row = (page: string, id: number) => /<div class="card row campaign[^"]*" id="c-(\d+)">.*?(?=<div class="card row campaign|<script>)/gs
+  const row = (page: string, id: number) => /<li class="u-row u-open campaign[^"]*" id="c-(\d+)">.*?(?=<li class="u-row u-open campaign|<\/ul>)/gs
     .exec(page.slice(page.indexOf(`id="c-${id}"`) - 40))?.[0] ?? "";
   const order = (page: string) => [...page.matchAll(/ id="c-(\d+)"/g)].map((m) => Number(m[1]));
   const posted = (mediaId: string, at: number) =>
@@ -354,12 +355,12 @@ describe("the order of the list", () => {
     w.clock.advance(HOUR);
     const newer = await w.campaign({ name: "Newest but off", active: false, mediaId: NEW_POST });
     const page = await home();
-    expect(page).not.toContain("<details");
+    expect(page.slice(page.indexOf('id="campaigns"'))).not.toContain("<details");
     expect(order(page)).toEqual([newer, old]);
-    expect(row(page, newer)).toContain('class="card row campaign off"');
-    expect(row(page, newer)).toContain('<span class="pill off" title="Turned off today, at ');
-    expect(row(page, old)).not.toContain(">Off</span>");
-    expect(page).toContain("1 of 2 campaigns on.");
+    expect(row(page, newer)).toContain('class="u-row u-open campaign u-off"');
+    expect(row(page, newer)).toContain('<span class="u-st" title="Turned off ');
+    expect(row(page, old)).not.toContain(">Off since");
+    expect(page).toContain('href="/dashboard?show=on">On <span class="u-tc">1</span></a>');
 
     await flip(old, "off");
     await flip(newer, "on");
@@ -392,9 +393,10 @@ describe("the order of the list", () => {
 });
 
 describe("what each campaign row says about its recent days", () => {
+  // On the campaign's own page: the list keeps one status line per campaign.
   const row = async (id: number) => {
-    const page = await home();
-    return /<p class="small recent">.*?<\/p>/s.exec(page.slice(page.indexOf(`id="c-${id}"`)))?.[0] ?? "";
+    const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
+    return /<dl class="u-card u-facts">.*?<\/dl>/s.exec(page)?.[0] ?? "";
   };
 
   it("says how old the Reel is, the last matching comment and the DMs of the last 7 days", async () => {
@@ -403,20 +405,20 @@ describe("what each campaign row says about its recent days", () => {
     await w.sendComment(w.comment("AGENTS please", FAN, { ago: 9 * DAY }));
     await w.sendComment(w.comment("agents", FAN2, { ago: 30 * MINUTE }));
     const line = await row(id);
-    expect(line).toContain("Reel posted <b>3 days ago</b>");
-    expect(line).toContain('Last matching comment <b>30 minutes ago</b> <span class="muted">"agents"</span>');
-    expect(line).toContain("<b>1</b> DM in the last 7 days");
+    expect(line).toMatch(/<dt>Posted<\/dt><dd><span title="[^"]+">3 d ago<\/span>/);
+    expect(line).toMatch(/<dt>Last comment<\/dt><dd><span title="[^"]+">30 min ago<\/span> <span class="muted">"agents"<\/span>/);
+    expect(line).toContain('<dt>DMs, 7 days</dt><dd><span class="dms"><b>1</b>');
   });
 
   it("counts only the last 7 days, and says when nothing matched yet", async () => {
     const id = await w.campaign();
-    expect(await row(id)).toContain("No matching comment yet");
-    expect(await row(id)).toContain("<b>0</b> DMs in the last 7 days");
+    expect(await row(id)).toContain("<dt>Last comment</dt><dd>None yet</dd>");
+    expect(await row(id)).toContain('<span class="dms"><b>0</b>');
     await w.sendComment(w.comment("agents", FAN));
     w.clock.advance(8 * DAY);
     const line = await row(id);
-    expect(line).toContain("Last matching comment <b>8 days ago</b>");
-    expect(line).toContain("<b>0</b> DMs in the last 7 days");
+    expect(line).toMatch(/">8 d ago<\/span>/);
+    expect(line).toContain('<span class="dms"><b>0</b>');
   });
 });
 
@@ -513,9 +515,11 @@ describe("deciding which campaigns to keep on", () => {
   const rowOf = (page: string, id: number) => {
     const start = page.indexOf(`id="c-${id}"`);
     if (start < 0) return "";
-    const next = page.indexOf('<div class="card row campaign', start);
-    return page.slice(start, next < 0 ? page.indexOf("<script>", start) : next);
+    const next = page.indexOf('<li class="u-row u-open campaign', start);
+    return page.slice(start, next < 0 ? page.indexOf("</ul>", start) : next);
   };
+  // A campaign's own page, where its days, its start and what it answers are told in full.
+  const own = (id: number) => w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } }).then((r) => r.text());
   const shownIds = (page: string) => [...page.matchAll(/ id="c-(\d+)"/g)].map((m) => Number(m[1]));
   const at = (query: string) => w.fetch(`/dashboard${query}`, { headers: { cookie } }).then((r) => r.text());
 
@@ -554,11 +558,11 @@ describe("deciding which campaigns to keep on", () => {
     await w.sendComment(w.comment("setup", FAN2, { media: OTHER_POST }));
 
     const page = await home();
-    expect(rowOf(page, quiet)).toContain('<span class="pill quiet">No comment in 9 days</span>');
-    expect(rowOf(page, busy)).not.toContain("pill quiet");
-    expect(rowOf(page, off)).not.toContain("pill quiet");
-    expect(rowOf(page, next)).not.toContain("pill quiet");
-    expect(page).toContain(">Quiet 7 days (1)</a>");
+    expect(rowOf(page, quiet)).toContain('<span class="u-st u-warn">No comment in 9 days</span>');
+    expect(rowOf(page, busy)).not.toContain("No comment in");
+    expect(rowOf(page, off)).not.toContain("No comment in");
+    expect(rowOf(page, next)).not.toContain("No comment in");
+    expect(page).toContain('>Quiet 7 days <span class="u-tc">1</span></a>');
     expect(shownIds(await at("?show=quiet"))).toEqual([quiet]);
   });
 
@@ -566,9 +570,9 @@ describe("deciding which campaigns to keep on", () => {
     const a = await w.campaign({ name: "First" });
     const b = await w.campaign({ name: "Second", keywords: ["SETUP"], mediaId: OTHER_POST, active: false });
     const page = await home();
-    expect(page).toContain('aria-current="page" href="/dashboard">All (2)</a>');
-    expect(page).toContain('href="/dashboard?show=on">On (1)</a>');
-    expect(page).toContain('href="/dashboard?show=off">Off (1)</a>');
+    expect(page).toContain('aria-current="page" href="/dashboard">All <span class="u-tc">2</span></a>');
+    expect(page).toContain('href="/dashboard?show=on">On <span class="u-tc">1</span></a>');
+    expect(page).toContain('href="/dashboard?show=off">Off <span class="u-tc">1</span></a>');
     expect(shownIds(await at("?show=on"))).toEqual([a]);
     expect(shownIds(await at("?show=off"))).toEqual([b]);
     expect(shownIds(await at("?show=nonsense")).sort()).toEqual([a, b].sort());
@@ -596,14 +600,13 @@ describe("deciding which campaigns to keep on", () => {
     await flip(id, "off");
     w.clock.advance(HOUR);
     await flip(id, "off");
-    const since = (await home()).match(/<span class="pill off" title="Turned off today, at ([^"]+)">Off<\/span>/)?.[1];
+    const since = (await home()).match(/<span class="u-st" title="Turned off ([^"]+)">Off since today<\/span>/)?.[1];
     expect(since).toBeDefined();
-    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    expect(since).toContain(fmt.format(offAt));
+    expect(since).toBe(fmtTime(offAt, "America/Toronto"));
     expect((await env.DB.prepare("SELECT active_changed_at AS t FROM campaigns WHERE id = ?").bind(id).first<{ t: number }>())!.t).toBe(offAt);
 
     await flip(id, "on");
-    expect(await home()).not.toContain("Turned off today");
+    expect(await home()).not.toContain("Off since today");
 
     // Saving the form with the box unticked turns it off too, and records when.
     w.clock.advance(HOUR);
@@ -630,9 +633,9 @@ describe("deciding which campaigns to keep on", () => {
   it("says when a campaign started in plain words, with the exact time on hover", async () => {
     await saveSettings(env.DB, env.ADMIN_PASSWORD, { time_zone: "America/Toronto" });
     const id = await w.campaign();
-    const started = () => home().then((p) => rowOf(p, id).match(/<span class="muted small" title="Started ([^"]+)">Started ([^<]+)<\/span>/)?.slice(1));
+    const started = () => own(id).then((p) => p.match(/<span title="Started ([^"]+)">([^<]+)<\/span>/)?.slice(1));
     const [exact, words] = (await started())!;
-    expect(exact).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d E[SD]T$/);
+    expect(exact).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d [AP]M$/);
     expect(["today", "yesterday"]).toContain(words);
     w.clock.advance(3 * DAY);
     expect((await started())![1]).toMatch(/^(3|4) days ago$/);
@@ -648,26 +651,28 @@ describe("deciding which campaigns to keep on", () => {
     await w.sendComment(w.comment("agents", FAN, { ago: 30 * MINUTE }));
     w.clock.advance(10 * DAY);
     await w.sendComment(w.comment("agents", FAN2, { ago: 30 * MINUTE }));
-    const row = rowOf(await home(), id);
+    const row = await own(id);
     expect(row).toContain('aria-label="First DMs per day, since it started 11 days ago: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 (2 in all)"');
-    expect(row).toContain("<b>1</b> DM in the last 7 days");
+    expect(row).toContain('<span class="dms"><b>1</b>');
     w.clock.advance(5 * DAY);
-    expect(rowOf(await home(), id)).toContain('aria-label="First DMs per day, last 14 days: 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 (1 in all)"');
+    expect(await own(id)).toContain('aria-label="First DMs per day, last 14 days: 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 (1 in all)"');
   });
 
-  it("leaves the days before a campaign started blank in the chart", async () => {
+  it("draws no chart for a single day, and only the days since a campaign started", async () => {
     const id = await w.campaign();
-    const row = rowOf(await home(), id);
-    expect(row).toContain('aria-label="First DMs per day, since it started today: 0 (0 in all)"');
-    expect(row).toContain('<line x1="78" y1="19.5" x2="82" y2="19.5"></line>');
+    const row = await own(id);
+    // A single day is a single bar, which says nothing: no chart until the second day.
+    expect(row).not.toContain('class="dm-chart"');
+    w.clock.advance(DAY);
+    expect(await own(id)).toContain('aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"');
+    expect(await own(id)).toContain('<svg class="dm-chart" viewBox="0 0 10 24" width="10" height="24" role="img" aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"><title>First DMs per day, since it started 2 days ago: 0, 0 (0 in all)</title><rect x="0" y="22" width="4" height="2" rx="1"></rect><rect x="6" y="22" width="4" height="2" rx="1" class="now"></rect>');
   });
 });
 
 describe("the line that says what a campaign answers", () => {
   const line = async (id: number) => {
-    const page = await home();
-    const row = page.slice(page.indexOf(`id="c-${id}"`));
-    return /<p class="muted small">((?:Comment|Any comment).*?)<\/p>/s.exec(row)?.[1] ?? "";
+    const row = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
+    return /<span class="u-fact">((?:Comment|Any comment).*?)<\/span><\/div>/s.exec(row)?.[1] ?? "";
   };
 
   it("names the main keyword, keeps the other spellings on hover, and says the email ask only when there is one", async () => {

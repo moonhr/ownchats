@@ -41,8 +41,8 @@ export function loginPage(message = "", next = "/dashboard"): Response {
         <input type="hidden" name="next" value="${next}">
         <label for="password">Admin password</label>
         <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
-        <p class="hint">The password you chose on the Deploy to Cloudflare screen (the ADMIN_PASSWORD secret).</p>
-        <p><button>Sign in</button></p>
+        <p class="hint">The ADMIN_PASSWORD you chose when deploying.</p>
+        <p class="row"><button class="primary">Sign in</button></p>
       </form>`,
   );
 }
