@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ownchats",
+  "name": "ownchats-live",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["no_nodejs_compat"],
@@ -17,8 +17,7 @@
     {
       "binding": "DB",
       "database_name": "ownchats",
-      // Left empty on purpose: Deploy to Cloudflare creates the database in your account.
-      "database_id": "",
+      "database_id": "1c81f0d8-1c2a-4ecf-b505-d13c07cd1770",
       "migrations_dir": "migrations"
     }
   ]
