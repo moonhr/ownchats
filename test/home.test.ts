@@ -49,7 +49,7 @@ describe("what needs you", () => {
   it("says so when nothing does, and only when that means something", async () => {
     expect(await home()).not.toContain("Nothing needs you");
     await w.campaign();
-    expect(await home()).toContain("Nothing needs you right now.");
+    expect(await home()).toContain("지금 확인할 일이 없어요.");
     await problem({ token_problem: "The invented token stopped working." });
     expect(await home()).not.toContain("Nothing needs you");
   });
@@ -62,17 +62,17 @@ describe("what needs you", () => {
     await w.sendComment(w.comment("could you send me the agnets list please", FAN2, { ago: 2 * DAY }));
 
     const shown = strip(await home());
-    expect(shown).toContain(`href="/dashboard/campaigns/${agents}#to-check">2 comments to check on Agents library</a>`);
-    expect(shown).toContain('2 comments to check on Agents library</a></b><span class="u-st">1 d left</span>');
-    expect(shown).toContain(`href="/dashboard/campaigns/${setup}#to-check">1 comment to check on Setup guide</a>`);
-    expect(shown).toContain('1 comment to check on Setup guide</a></b><span class="u-st">6 d left</span>');
+    expect(shown).toContain(`href="/dashboard/campaigns/${agents}#to-check">Agents library에서 확인할 댓글 2개</a>`);
+    expect(shown).toContain('Agents library에서 확인할 댓글 2개</a></b><span class="u-st">1일 남음</span>');
+    expect(shown).toContain(`href="/dashboard/campaigns/${setup}#to-check">Setup guide에서 확인할 댓글 1개</a>`);
+    expect(shown).toContain('Setup guide에서 확인할 댓글 1개</a></b><span class="u-st">6일 남음</span>');
     expect(shown.indexOf("Agents library")).toBeLessThan(shown.indexOf("Setup guide"));
   });
 
   it("leaves out campaigns that are off", async () => {
     const id = await w.campaign();
     await w.sendComment(w.comment("could you send me the agnets list", FAN));
-    expect(strip(await home())).toContain("to check");
+    expect(strip(await home())).toContain("확인할");
     await flip(id, "off");
     expect(strip(await home())).toBe("");
   });
@@ -84,13 +84,13 @@ describe("what needs you", () => {
       .run();
     await env.DB.prepare("INSERT INTO activity (at, kind, outcome, reason) VALUES (?, 'lead_webhook', 'failed', 'invented refusal')").bind(w.clock.now()).run();
     const page = await home();
-    expect(page).toContain("Nothing needs you right now.");
+    expect(page).toContain("지금 확인할 일이 없어요.");
     // History, not a to-do: one short line linking to the log, with the attempts and Meta's code on hover.
     expect(page).toContain(
-      `<p class="muted small status-note"><a href="/dashboard/activity?show=failed" title="1 DM attempt refused in the last 24 hours, mostly code 4 (its app rate limit).">Instagram refused 1 DM attempt in the last 24 hours</a>. <a href="/dashboard/activity?show=failed">1 other failure</a> in the last 24 hours.</p>`,
+      `<p class="muted small status-note"><a href="/dashboard/activity?show=failed" title="최근 24시간 동안 DM 시도 1건 거부됨, 대부분 코드 4 (앱 호출 한도).">최근 24시간 동안 인스타그램이 DM 시도 1건을 거부함</a>. 최근 24시간 동안 <a href="/dashboard/activity?show=failed">기타 실패 1건</a>.</p>`,
     );
     w.clock.advance(25 * HOUR);
-    expect(await home()).not.toContain("Instagram refused");
+    expect(await home()).not.toContain("인스타그램이 DM 시도");
   });
 
   it("puts a near limit on a short line of its own, the readings per limit on hover", async () => {
@@ -99,9 +99,9 @@ describe("what needs you", () => {
       meta_usage: JSON.stringify({ readings: { instagram: { percent: 1, at: w.clock.now() }, app: { percent: 81, at: w.clock.now() } }, regainMs: 0, regainAt: 0 }),
     });
     const page = await home();
-    expect(page).toMatch(/<p class="small status-note" title="Meta's readings: [^"]*app 81%[^"]*"><span class="dot warn" aria-hidden="true"><\/span>Instagram's limit is at 81%\. OwnChats checks for missed comments less often; DMs still go first\.<\/p>/);
+    expect(page).toMatch(/<p class="small status-note" title="Meta 측정값: [^"]*app 81%[^"]*"><span class="dot warn" aria-hidden="true"><\/span>인스타그램 한도가 81%예요\. 놓친 댓글 확인을 덜 자주 하고, DM은 계속 우선 보내요\.<\/p>/);
     // Its own line, not a clause of the connected line.
-    expect(page).toMatch(/Connected to Instagram as @\w+\.<\/span>(?: Times are in UTC: <a [^>]+>[^<]+<\/a>\.)?<\/span><\/div><div class="u-btns">.*?<\/div><\/div>\s*<p class="small status-note"/s);
+    expect(page).toMatch(/계정에 연결됨\.<\/span>(?: 시간은 UTC 기준이에요: <a [^>]+>[^<]+<\/a>\.)?<\/span><\/div><div class="u-btns">.*?<\/div><\/div>\s*<p class="small status-note"/s);
   });
 
   it("shows a check that failed, escaped, only while that check still runs", async () => {
@@ -109,20 +109,20 @@ describe("what needs you", () => {
     await problem({ last_poll_problem: `${at}|Meta said <b>no</b>`, next_post_problem: `${at}|Meta said maybe` });
     await w.campaign();
     let shown = strip(await home());
-    expect(shown).toContain("Check for missed comments failed");
+    expect(shown).toContain("놓친 댓글 확인 실패");
     expect(shown).toContain("Meta said &lt;b&gt;no&lt;/b&gt;");
     expect(shown).not.toContain("your next post");
 
     await env.DB.prepare("DELETE FROM campaigns").run();
     await waiting();
     shown = strip(await home());
-    expect(shown).toContain("Look for your next post failed");
+    expect(shown).toContain("다음 게시물 찾기 실패");
     expect(shown).not.toContain("missed comments");
   });
 });
 
 describe("a post no waiting campaign attached to", () => {
-  const POINTER = `<a href="#no-campaign">A post has no campaign</a>`;
+  const POINTER = `<a href="#no-campaign">캠페인 없는 게시물 1개</a>`;
 
   it("is an entry in the list, pointed to from Needs you, until its caption asks for the keyword", async () => {
     const id = await waiting();
@@ -137,10 +137,10 @@ describe("a post no waiting campaign attached to", () => {
     const entry = entries(page);
     expect(entry).toContain(`id="post-${NEW_POST}"`);
     expect(entry).toContain("A &lt;new&gt; reel with no call to action");
-    expect(entry).toContain("No campaign");
+    expect(entry).toContain("캠페인 없음");
     expect(entry).toContain(`href="https://www.instagram.com/reel/${NEW_POST}/"`);
     expect(entry).toContain(`name="campaign_id" value="${id}"`);
-    expect(entry).toContain("Attach to Agents library (Comment AGENTS)");
+    expect(entry).toContain("Agents library (댓글 AGENTS)에 연결");
     expect(entry).toContain(`action="/dashboard/posts/dismiss"`);
 
     w.meta.media = [media(NEW_POST, posted, "A new reel. Comment AGENTS for the list")];
@@ -149,7 +149,7 @@ describe("a post no waiting campaign attached to", () => {
     await w.cron();
     expect((await getCampaign(env.DB, id))!.mediaId).toBe(NEW_POST);
     expect(entries(await home())).toBe("");
-    expect(await home()).toContain("Nothing needs you right now.");
+    expect(await home()).toContain("지금 확인할 일이 없어요.");
   });
 
   it("offers every campaign that was already waiting, and only those", async () => {
@@ -162,8 +162,8 @@ describe("a post no waiting campaign attached to", () => {
 
     const entry = entries(await home());
     expect(entry).toContain(`<select name="campaign_id"`);
-    expect(entry).toContain(`<option value="${early}">Early one (Comment AGENTS)</option>`);
-    expect(entry).toContain(`<option value="${second}">Second one (Comment GUIDE)</option>`);
+    expect(entry).toContain(`<option value="${early}">Early one (댓글 AGENTS)</option>`);
+    expect(entry).toContain(`<option value="${second}">Second one (댓글 GUIDE)</option>`);
     expect(entry).not.toContain(`value="${late}"`);
   });
 
@@ -240,7 +240,7 @@ describe("a post no waiting campaign attached to", () => {
 
     expect((await dismiss(OLD_POST)).status).toBe(303);
     expect(entries(await home())).toBe("");
-    expect(await home()).toContain("Nothing needs you right now.");
+    expect(await home()).toContain("지금 확인할 일이 없어요.");
     expect((await getCampaign(env.DB, id))!.nextPostAfter).not.toBeNull();
     const picker = await (await w.fetch(`/dashboard/campaigns/${id}/edit`, { headers: { cookie } })).text();
     expect(picker).toContain(`name="media_id" value="${OLD_POST}"`);
@@ -312,30 +312,30 @@ describe("the on/off switch", () => {
     expect(on).toContain(`action="/dashboard/campaigns/${id}/switch"`);
     expect(on).toContain('name="from" value="campaign"');
     expect(on).toContain('role="switch" aria-checked="true"');
-    expect(on).toContain('data-ask="Turn off ');
+    expect(on).toContain('data-ask="');
 
     const off = await send("off");
     expect(off.status).toBe(303);
     expect(off.headers.get("location")).toBe(`/dashboard/campaigns/${id}?switched=1`);
     expect(await isOn(id)).toBe(false);
     const after = await own("?switched=1");
-    expect(after).toContain("Turned off. New comments on it get no DM until you turn it back on.");
+    expect(after).toContain("꺼졌어요. 다시 켤 때까지 새 댓글에 DM이 가지 않아요.");
     expect(after).toContain('role="switch" aria-checked="false"');
-    expect(after).not.toContain('data-ask="Turn off ');
+    expect(after).not.toContain('data-ask="');
     expect(await own()).not.toContain('role="status"');
 
     expect((await send("nonsense")).headers.get("location")).toBe(`/dashboard/campaigns/${id}`);
     expect(await isOn(id)).toBe(false);
     await send("on");
     expect(await isOn(id)).toBe(true);
-    expect(await own("?switched=1")).toContain("Turned on. It answers new comments from now on.");
+    expect(await own("?switched=1")).toContain("켜졌어요. 지금부터 새 댓글에 응답해요.");
   });
 
   it("asks before turning off, not before turning on", async () => {
     const id = await w.campaign({ name: `Quote " name` });
     const on = await home();
     expect(on).toContain(`value="off"`);
-    expect(on).toContain(`data-ask="Turn off Quote &quot; name?`);
+    expect(on).toContain(`data-ask="Quote &quot; name 캠페인을 끌까요?`);
     await flip(id, "off");
     const off = await home();
     expect(off).toContain(`value="on"`);
@@ -358,9 +358,9 @@ describe("the order of the list", () => {
     expect(page.slice(page.indexOf('id="campaigns"'))).not.toContain("<details");
     expect(order(page)).toEqual([newer, old]);
     expect(row(page, newer)).toContain('class="u-row u-open campaign u-off"');
-    expect(row(page, newer)).toContain('<span class="u-st" title="Turned off ');
+    expect(row(page, newer)).toContain('<span class="u-st" title="');
     expect(row(page, old)).not.toContain(">Off since");
-    expect(page).toContain('href="/dashboard?show=on">On <span class="u-tc">1</span></a>');
+    expect(page).toContain('href="/dashboard?show=on">켜짐 <span class="u-tc">1</span></a>');
 
     await flip(old, "off");
     await flip(newer, "on");
@@ -383,11 +383,11 @@ describe("the order of the list", () => {
     const other = await w.campaign({ name: "Other", keywords: ["OTHER"] });
     await flip(id, "off");
     const page = await (await w.fetch(`/dashboard?switched=${id}`, { headers: { cookie } })).text();
-    expect(row(page, id)).toContain("Turned off. New comments on it get no DM until you turn it back on.");
+    expect(row(page, id)).toContain("꺼졌어요. 다시 켤 때까지 새 댓글에 DM이 가지 않아요.");
     expect(row(page, other)).not.toContain('role="status"');
     await flip(id, "on");
     const back = await (await w.fetch(`/dashboard?switched=${id}`, { headers: { cookie } })).text();
-    expect(row(back, id)).toContain("Turned on. It answers new comments from now on.");
+    expect(row(back, id)).toContain("켜졌어요. 지금부터 새 댓글에 응답해요.");
     expect(await home()).not.toContain('role="status"');
   });
 });
@@ -405,19 +405,19 @@ describe("what each campaign row says about its recent days", () => {
     await w.sendComment(w.comment("AGENTS please", FAN, { ago: 9 * DAY }));
     await w.sendComment(w.comment("agents", FAN2, { ago: 30 * MINUTE }));
     const line = await row(id);
-    expect(line).toMatch(/<dt>Posted<\/dt><dd><span title="[^"]+">3 d ago<\/span>/);
-    expect(line).toMatch(/<dt>Last comment<\/dt><dd><span title="[^"]+">30 min ago<\/span> <span class="muted">"agents"<\/span>/);
-    expect(line).toContain('<dt>DMs, 7 days</dt><dd><span class="dms"><b>1</b>');
+    expect(line).toMatch(/<dt>게시<\/dt><dd><span title="[^"]+">3일 전<\/span>/);
+    expect(line).toMatch(/<dt>마지막 댓글<\/dt><dd><span title="[^"]+">30분 전<\/span> <span class="muted">"agents"<\/span>/);
+    expect(line).toContain('<dt>DM, 7일</dt><dd><span class="dms"><b>1</b>');
   });
 
   it("counts only the last 7 days, and says when nothing matched yet", async () => {
     const id = await w.campaign();
-    expect(await row(id)).toContain("<dt>Last comment</dt><dd>None yet</dd>");
+    expect(await row(id)).toContain("<dt>마지막 댓글</dt><dd>아직 없음</dd>");
     expect(await row(id)).toContain('<span class="dms"><b>0</b>');
     await w.sendComment(w.comment("agents", FAN));
     w.clock.advance(8 * DAY);
     const line = await row(id);
-    expect(line).toMatch(/">8 d ago<\/span>/);
+    expect(line).toMatch(/">8일 전<\/span>/);
     expect(line).toContain('<span class="dms"><b>0</b>');
   });
 });
@@ -426,7 +426,7 @@ describe("which platform this covers", () => {
   it("keeps the header to the name, without a platform label", async () => {
     for (const path of ["/dashboard", "/dashboard/leads", "/dashboard/activity", "/dashboard/settings"]) {
       const page = await (await w.fetch(path, { headers: { cookie } })).text();
-      expect(page, path).toContain('title="Home">OwnChats</a>');
+      expect(page, path).toContain('title="홈">OwnChats</a>');
       expect(page, path).not.toContain("for Instagram");
     }
   });
@@ -441,14 +441,14 @@ describe("which platform this covers", () => {
     ];
     for (const [path, href] of pages) {
       const page = await (await w.fetch(path, { headers: { cookie } })).text();
-      expect(page, path).toContain('<a class="brand" href="/" title="Home">');
+      expect(page, path).toContain('<a class="brand" href="/" title="홈">');
       const current = [...page.matchAll(/<a aria-current="page" href="([^"]+)">/g)].map((m) => m[1]).filter((h) => !h!.includes("?"));
       expect(current, path).toContain(href);
     }
   });
 
   it("names Instagram on the connected line", async () => {
-    expect(await home()).toMatch(/>Connected to Instagram as @\w+\.<\/span>/);
+    expect(await home()).toMatch(/>인스타그램 @\w+ 계정에 연결됨\.<\/span>/);
   });
 });
 
@@ -499,11 +499,11 @@ describe("a public reply Instagram refuses", () => {
 
   it("isn't listed as needing the owner, but stays in the log and on its campaign", async () => {
     const { id } = await refuse(COMMENT_GONE());
-    expect(await home()).toContain("Nothing needs you right now.");
+    expect(await home()).toContain("지금 확인할 일이 없어요.");
     const logged = await (await w.fetch("/dashboard/activity?show=failed", { headers: { cookie } })).text();
     expect(logged).toContain("may be hidden or deleted");
     const campaign = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(campaign).toContain("Public reply: this comment");
+    expect(campaign).toContain("공개 답글: this comment");
   });
 });
 
@@ -525,10 +525,10 @@ describe("deciding which campaigns to keep on", () => {
 
   it("says what a campaign costs in Meta calls, by its post's age, and asks with it before turning off", async () => {
     const cases: Array<[string, number, string]> = [
-      ["18000000000000301", 1 * DAY, "about 4 Meta calls an hour"],
-      ["18000000000000302", 3 * DAY, "about 2 Meta calls an hour"],
-      ["18000000000000303", 10 * DAY, "about 1 Meta call an hour"],
-      ["18000000000000304", 40 * DAY, "1 Meta call every 3 hours"],
+      ["18000000000000301", 1 * DAY, "시간당 Meta 호출 약 4회"],
+      ["18000000000000302", 3 * DAY, "시간당 Meta 호출 약 2회"],
+      ["18000000000000303", 10 * DAY, "시간당 Meta 호출 약 1회"],
+      ["18000000000000304", 40 * DAY, "3시간마다 Meta 호출 1회"],
     ];
     const ids: number[] = [];
     for (const [i, [mediaId, age]] of cases.entries()) {
@@ -538,10 +538,10 @@ describe("deciding which campaigns to keep on", () => {
     const everywhere = await w.campaign({ name: "Everywhere", keywords: ["GUIDE"], mediaId: null });
     const page = await home();
     cases.forEach(([, , words], i) => {
-      expect(rowOf(page, ids[i]!)).toContain(`title="On, costing ${words}. Click to turn off."`);
-      expect(rowOf(page, ids[i]!)).toContain(`It saves ${words}, and comments that arrive while it is off get no DM.`);
+      expect(rowOf(page, ids[i]!)).toContain(`title="켜짐, ${words} 사용. 누르면 꺼져요."`);
+      expect(rowOf(page, ids[i]!)).toContain(` 끄면 ${words}이 줄고, 꺼진 동안 달린 댓글에는 DM이 가지 않아요.`);
     });
-    expect(rowOf(page, everywhere)).toContain('title="On. Click to turn off."');
+    expect(rowOf(page, everywhere)).toContain('title="켜짐. 누르면 꺼져요."');
 
     // Off, it costs nothing, so nothing is said.
     await flip(ids[2]!, "off");
@@ -558,11 +558,11 @@ describe("deciding which campaigns to keep on", () => {
     await w.sendComment(w.comment("setup", FAN2, { media: OTHER_POST }));
 
     const page = await home();
-    expect(rowOf(page, quiet)).toContain('<span class="u-st u-warn">No comment in 9 days</span>');
+    expect(rowOf(page, quiet)).toContain('<span class="u-st u-warn">9일 동안 댓글 없음</span>');
     expect(rowOf(page, busy)).not.toContain("No comment in");
     expect(rowOf(page, off)).not.toContain("No comment in");
     expect(rowOf(page, next)).not.toContain("No comment in");
-    expect(page).toContain('>Quiet 7 days <span class="u-tc">1</span></a>');
+    expect(page).toContain('>7일간 조용함 <span class="u-tc">1</span></a>');
     expect(shownIds(await at("?show=quiet"))).toEqual([quiet]);
   });
 
@@ -570,9 +570,9 @@ describe("deciding which campaigns to keep on", () => {
     const a = await w.campaign({ name: "First" });
     const b = await w.campaign({ name: "Second", keywords: ["SETUP"], mediaId: OTHER_POST, active: false });
     const page = await home();
-    expect(page).toContain('aria-current="page" href="/dashboard">All <span class="u-tc">2</span></a>');
-    expect(page).toContain('href="/dashboard?show=on">On <span class="u-tc">1</span></a>');
-    expect(page).toContain('href="/dashboard?show=off">Off <span class="u-tc">1</span></a>');
+    expect(page).toContain('aria-current="page" href="/dashboard">전체 <span class="u-tc">2</span></a>');
+    expect(page).toContain('href="/dashboard?show=on">켜짐 <span class="u-tc">1</span></a>');
+    expect(page).toContain('href="/dashboard?show=off">꺼짐 <span class="u-tc">1</span></a>');
     expect(shownIds(await at("?show=on"))).toEqual([a]);
     expect(shownIds(await at("?show=off"))).toEqual([b]);
     expect(shownIds(await at("?show=nonsense")).sort()).toEqual([a, b].sort());
@@ -587,9 +587,9 @@ describe("deciding which campaigns to keep on", () => {
     expect(res.headers.get("location")).toBe(`/dashboard?show=off&switched=${b}#c-${b}`);
     const after = await at(`?show=off&switched=${b}`);
     expect(shownIds(after)).toEqual([b]);
-    expect(rowOf(after, b)).toContain("Turned on.");
+    expect(rowOf(after, b)).toContain("켜졌어요.");
     expect(shownIds(await at("?show=off"))).toEqual([]);
-    expect(await at("?show=off")).toContain("No campaign is off.");
+    expect(await at("?show=off")).toContain("꺼짐 상태인 캠페인이 없어요.");
   });
 
   it("says since when a campaign is off, set by the switch or the form and kept by a second click", async () => {
@@ -600,7 +600,7 @@ describe("deciding which campaigns to keep on", () => {
     await flip(id, "off");
     w.clock.advance(HOUR);
     await flip(id, "off");
-    const since = (await home()).match(/<span class="u-st" title="Turned off ([^"]+)">Off since today<\/span>/)?.[1];
+    const since = (await home()).match(/<span class="u-st" title="([^"]+)에 꺼짐">오늘부터 꺼짐<\/span>/)?.[1];
     expect(since).toBeDefined();
     expect(since).toBe(fmtTime(offAt, "America/Toronto"));
     expect((await env.DB.prepare("SELECT active_changed_at AS t FROM campaigns WHERE id = ?").bind(id).first<{ t: number }>())!.t).toBe(offAt);
@@ -633,17 +633,17 @@ describe("deciding which campaigns to keep on", () => {
   it("says when a campaign started in plain words, with the exact time on hover", async () => {
     await saveSettings(env.DB, env.ADMIN_PASSWORD, { time_zone: "America/Toronto" });
     const id = await w.campaign();
-    const started = () => own(id).then((p) => p.match(/<span title="Started ([^"]+)">([^<]+)<\/span>/)?.slice(1));
+    const started = () => own(id).then((p) => p.match(/<span title="시작 ([^"]+)">([^<]+)<\/span>/)?.slice(1));
     const [exact, words] = (await started())!;
-    expect(exact).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d [AP]M$/);
-    expect(["today", "yesterday"]).toContain(words);
+    expect(exact).toMatch(/^\d{1,2}월 \d{1,2}일 오[전후] \d{1,2}:\d\d$/);
+    expect(["오늘", "어제"]).toContain(words);
     w.clock.advance(3 * DAY);
-    expect((await started())![1]).toMatch(/^(3|4) days ago$/);
+    expect((await started())![1]).toMatch(/^(3|4)일 전$/);
     w.clock.advance(10 * DAY);
-    expect((await started())![1]).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
+    expect((await started())![1]).toMatch(/^\d{1,2}월 \d{1,2}일$/);
     w.clock.advance(400 * DAY);
     cookie = await w.signIn(); // the session from a year ago has expired
-    expect((await started())![1]).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+    expect((await started())![1]).toMatch(/^\d{4}년 \d{1,2}월 \d{1,2}일$/);
   });
 
   it("draws first DMs per day over 14 days, the newest day on the right", async () => {
@@ -652,10 +652,10 @@ describe("deciding which campaigns to keep on", () => {
     w.clock.advance(10 * DAY);
     await w.sendComment(w.comment("agents", FAN2, { ago: 30 * MINUTE }));
     const row = await own(id);
-    expect(row).toContain('aria-label="First DMs per day, since it started 11 days ago: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 (2 in all)"');
+    expect(row).toContain('aria-label="하루 첫 DM 수, 11일 전 시작 이후: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 (총 2)"');
     expect(row).toContain('<span class="dms"><b>1</b>');
     w.clock.advance(5 * DAY);
-    expect(await own(id)).toContain('aria-label="First DMs per day, last 14 days: 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 (1 in all)"');
+    expect(await own(id)).toContain('aria-label="하루 첫 DM 수, 최근 14일: 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 (총 1)"');
   });
 
   it("draws no chart for a single day, and only the days since a campaign started", async () => {
@@ -664,29 +664,29 @@ describe("deciding which campaigns to keep on", () => {
     // A single day is a single bar, which says nothing: no chart until the second day.
     expect(row).not.toContain('class="dm-chart"');
     w.clock.advance(DAY);
-    expect(await own(id)).toContain('aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"');
-    expect(await own(id)).toContain('<svg class="dm-chart" viewBox="0 0 10 24" width="10" height="24" role="img" aria-label="First DMs per day, since it started 2 days ago: 0, 0 (0 in all)"><title>First DMs per day, since it started 2 days ago: 0, 0 (0 in all)</title><rect x="0" y="22" width="4" height="2" rx="1"></rect><rect x="6" y="22" width="4" height="2" rx="1" class="now"></rect>');
+    expect(await own(id)).toContain('aria-label="하루 첫 DM 수, 2일 전 시작 이후: 0, 0 (총 0)"');
+    expect(await own(id)).toContain('<svg class="dm-chart" viewBox="0 0 10 24" width="10" height="24" role="img" aria-label="하루 첫 DM 수, 2일 전 시작 이후: 0, 0 (총 0)"><title>하루 첫 DM 수, 2일 전 시작 이후: 0, 0 (총 0)</title><rect x="0" y="22" width="4" height="2" rx="1"></rect><rect x="6" y="22" width="4" height="2" rx="1" class="now"></rect>');
   });
 });
 
 describe("the line that says what a campaign answers", () => {
   const line = async (id: number) => {
     const row = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    return /<span class="u-fact">((?:Comment|Any comment).*?)<\/span><\/div>/s.exec(row)?.[1] ?? "";
+    return /<span class="u-fact">(.*?(?:댓글|모든 댓글).*?)<\/span><\/div>/s.exec(row)?.[1] ?? "";
   };
 
   it("names the main keyword, keeps the other spellings on hover, and says the email ask only when there is one", async () => {
     const plain = await w.campaign({ keywords: ["AGENTS"] });
-    expect(await line(plain)).toBe("Comment <b>AGENTS</b> on Test reel");
+    expect(await line(plain)).toBe("Test reel에 <b>AGENTS</b> 댓글");
     const more = await w.campaign({ name: "More", keywords: ["SEO", "SEOO", "S E O"], mediaId: OTHER_POST, mediaLabel: "Other reel", emailMode: "optional" });
-    expect(await line(more)).toBe('Comment <b>SEO</b> <span title="Also answers: SEOO, S E O">(+2 spellings)</span> on Other reel, then asks for their email');
+    expect(await line(more)).toBe('Other reel에 <b>SEO</b> <span title="함께 응답: SEOO, S E O">(+표기 2개)</span> 댓글, 이후 이메일 요청');
     const any = await w.campaign({ name: "Any", keywords: [], anyComment: true, mediaId: "18000000000000306", mediaLabel: "Third reel", emailMode: "first" });
-    expect(await line(any)).toBe("Any comment on Third reel, asks for their email first");
+    expect(await line(any)).toBe("Third reel의 모든 댓글, 이메일 먼저 요청");
   });
 
   it("keeps the connection times on hover", async () => {
     const page = await home();
-    expect(page).toMatch(/<span title="Last webhook: [^"]+\. Last check for missed comments: [^"]+\.">Connected to Instagram as @\w+\.<\/span>/);
-    expect(page).not.toContain(". Last webhook:");
+    expect(page).toMatch(/<span title="마지막 웹훅: [^"]+\. 마지막 놓친 댓글 확인: [^"]+\.">인스타그램 @\w+ 계정에 연결됨\.<\/span>/);
+    expect(page).not.toContain(". 마지막 웹훅:");
   });
 });

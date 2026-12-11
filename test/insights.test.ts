@@ -35,12 +35,12 @@ describe("post numbers", () => {
     expect(reads()).toBe(1);
 
     const page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("<span>views</span></span><b>200</b>");
-    expect(page).toContain("<span>reached</span></span><b>9,000</b>");
-    expect(page).toContain("<span>saves</span></span><b>300</b>");
+    expect(page).toContain("<span>조회수</span></span><b>200</b>");
+    expect(page).toContain("<span>도달</span></span><b>9,000</b>");
+    expect(page).toContain("<span>저장</span></span><b>300</b>");
     // One DM from 200 views.
-    expect(page).toContain("0.5% of views led to a DM from this campaign");
-    expect(page).toContain("From Instagram, updated");
+    expect(page).toContain("조회의 0.5%가 이 캠페인의 DM으로");
+    expect(page).toContain("인스타그램 수치,");
 
     // The list keeps to the campaign's own counters: views are on the campaign's page.
     expect(await pageText("/dashboard")).not.toContain("<b>200</b> views");
@@ -66,9 +66,9 @@ describe("post numbers", () => {
     await w.sendComment(w.comment("agents", FAN));
     await w.cron();
     const page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("<span>views</span></span><b>12,345</b>");
+    expect(page).toContain("<span>조회수</span></span><b>12,345</b>");
     // One DM from 12,345 views.
-    expect(page).toContain("0.0081% of views led to a DM");
+    expect(page).toContain("조회의 0.0081%가 이 캠페인의 DM으로");
   });
 
   it("reads up to two posts per Cron run, a campaign's post by its age, and none for campaigns that are off", async () => {
@@ -106,9 +106,9 @@ describe("post numbers", () => {
     await w.cron();
 
     const page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("doesn't include <code>instagram_manage_insights</code>");
-    expect(page).toContain("<span>views</span></span><b>12,345</b>");
-    expect(await pageText("/dashboard")).toContain("Add it in setup");
+    expect(page).toContain("<code>instagram_manage_insights</code>가 없어요");
+    expect(page).toContain("<span>조회수</span></span><b>12,345</b>");
+    expect(await pageText("/dashboard")).toContain("설정에서 추가");
 
     // A reconnect makes every post due at once.
     await refreshMediaStatsSoon(await w.ctx());
@@ -119,11 +119,11 @@ describe("post numbers", () => {
 
   it("show other refusals as Meta wrote them, and say when the numbers will come", async () => {
     const id = await w.campaign();
-    expect(await pageText(`/dashboard/campaigns/${id}`)).toContain("appear here within a few minutes");
+    expect(await pageText(`/dashboard/campaigns/${id}`)).toContain("몇 분 안에 여기 표시돼요");
     w.meta.failNext("mediaInsights", new MetaError("Media posted before business account conversion", 400, 100, 2108006));
     await w.cron();
     const page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("Could not read Instagram's numbers for this post: Media posted before business account conversion");
+    expect(page).toContain("이 게시물의 인스타그램 수치를 읽지 못했어요: Media posted before business account conversion");
     expect(page).not.toContain("views led to");
   });
 
@@ -155,7 +155,7 @@ describe("the campaigns page", () => {
     // By the post's date, not the campaign's: one on all posts dates from its start, after both posts went up.
     expect(at("All posts campaign")).toBeLessThan(at("Newest campaign"));
     expect(at("Newest campaign")).toBeLessThan(at("Oldest campaign"));
-    expect(page).toContain('title="Started Nov 4, ');
+    expect(page).toContain('title="시작 11월 4일 ');
     // Only the Reel has an image; the other post keeps an empty frame, and the campaign on all posts has none.
     expect(page.match(/<img /g)).toEqual(['<img ']);
     expect(page).toContain('<img src="https://cdn.example.com/reel-cover.jpg"');

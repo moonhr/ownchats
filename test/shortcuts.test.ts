@@ -263,9 +263,9 @@ describe("shortcuts end to end", () => {
 
     await setShortcuts("🙌");
     const reelPage = await page(`/dashboard/campaigns/${reel}`);
-    expect(reelPage).toContain('Also answers your <a href="/dashboard/settings#shortcuts">shortcut keywords</a>: 🙌.');
-    expect(await page(`/dashboard/campaigns/${all}`)).toContain("(🙌) don't apply to a campaign on all posts.");
-    expect(await page(`/dashboard/campaigns/${reel}/edit`)).toContain('also answers your <a href="/dashboard/settings#shortcuts">shortcut keywords</a> (🙌)');
+    expect(reelPage).toContain('<a href="/dashboard/settings#shortcuts">단축 키워드</a>에도 응답: 🙌.');
+    expect(await page(`/dashboard/campaigns/${all}`)).toContain("(🙌)는 모든 게시물 캠페인에는 적용되지 않아요.");
+    expect(await page(`/dashboard/campaigns/${reel}/edit`)).toContain('<a href="/dashboard/settings#shortcuts">단축 키워드</a>(🙌)에도 응답하니');
 
     const token = (await (await w.fetch("/dashboard/settings/api-token", form(cookie, { do: "new" }))).text()).match(/oc_[A-Za-z0-9_-]+/)![0];
     const api = (await (await w.fetch("/api/campaigns", { headers: { authorization: `Bearer ${token}` } })).json()) as { shortcut_keywords: string[] };

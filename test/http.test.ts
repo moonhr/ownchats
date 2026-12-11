@@ -92,8 +92,8 @@ describe("admin pages", () => {
     const cookie = await w.signIn();
     const bad = await w.fetch("/dashboard/campaigns/new", form(cookie, { name: "", keywords: "", link_url_0: "not a link", media_id: "all" }));
     const text = await bad.text();
-    expect(text).toContain("Give the campaign a name.");
-    expect(text).toContain("full web address");
+    expect(text).toContain("캠페인 이름을 입력하세요.");
+    expect(text).toContain("올바른 주소가 아니에요");
     const ok = await w.fetch(
       "/dashboard/campaigns/new",
       form(cookie, {
@@ -122,7 +122,7 @@ describe("admin pages", () => {
       links: '[{"url":"https://example.com/p","label":"Prompts"},{"url":"https://example.com/q","label":"Bonus"}]',
     });
     const mixed = await w.fetch("/dashboard/campaigns/new", form(cookie, { name: "x", keywords: "X", media_id: "all", link_text: "t", link_url_0: "https://example.com/a", link_label_0: "A", link_url_1: "https://example.com/b" }));
-    expect(await mixed.text()).toContain("every link a button label, or none");
+    expect(await mixed.text()).toContain("모든 링크에 버튼 문구를 넣거나");
   });
 
   it("let browsers send their real Origin on form posts", async () => {
@@ -147,18 +147,18 @@ describe("admin pages", () => {
 
     // The typed username only shows what it matches: nothing is deleted yet.
     const found = await (await w.fetch("/dashboard/people/delete", form(cookie, { username: `@${FAN.username.toUpperCase()}` }))).text();
-    expect(found).toContain(`Delete @${FAN.username}'s data?`);
-    expect(found).toContain("<li>1 email: fan@example.com</li>");
-    expect(found).toContain("<li>1 conversation</li>");
-    expect(found).toContain("<li>1 comment</li>");
-    expect(found).toContain(`<li>${logged!.n} log ${logged!.n === 1 ? "entry" : "entries"}</li>`);
+    expect(found).toContain(`@${FAN.username}의 데이터를 삭제할까요?`);
+    expect(found).toContain("<li>이메일 1개: fan@example.com</li>");
+    expect(found).toContain("<li>대화 1개</li>");
+    expect(found).toContain("<li>댓글 1개</li>");
+    expect(found).toContain(`<li>기록 ${logged!.n}개</li>`);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first()).toMatchObject({ n: 1 });
 
     // The second click sends back the ids it found.
     const fields = [...found.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]+)">/g)].map((m) => [m[1]!, m[2]!]);
     expect(fields).toContainEqual(["ig_user_id", FAN.id]);
     const done = await w.fetch("/dashboard/people/delete", { ...form(cookie, {}), body: new URLSearchParams(fields) });
-    expect(await done.text()).toContain(`Deleted everything stored about @${FAN.username}.`);
+    expect(await done.text()).toContain(`@${FAN.username}에 대해 저장된 모든 정보를 삭제했어요.`);
     for (const table of ["leads", "conversations"]) {
       expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first(), table).toMatchObject({ n: 0 });
     }
@@ -178,16 +178,16 @@ describe("admin pages", () => {
     const before = await env.DB.prepare("SELECT COUNT(*) AS n FROM conversations").first();
 
     const typo = await (await w.fetch("/dashboard/people/delete", form(cookie, { username: `@${FAN.username}x` }))).text();
-    expect(typo).toContain(`Nobody with the username @${FAN.username}x was found. Nothing was deleted.`);
+    expect(typo).toContain(`@${FAN.username}x 사용자를 찾지 못했어요. 아무것도 삭제하지 않았어요.`);
     const empty = await (await w.fetch("/dashboard/people/delete", form(cookie, { username: " " }))).text();
-    expect(empty).toContain("Enter the Instagram username");
+    expect(empty).toContain("인스타그램 사용자명을 입력하세요");
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM conversations").first()).toEqual(before);
 
     // Finding one person counts only their data, and lists only their ids.
     const found = await (await w.fetch("/dashboard/people/delete", form(cookie, { username: FAN2.username }))).text();
-    expect(found).toContain("<li>0 emails</li>");
-    expect(found).toContain("<li>1 conversation</li>");
-    expect(found).toContain("<li>1 comment</li>");
+    expect(found).toContain("<li>이메일 0개</li>");
+    expect(found).toContain("<li>대화 1개</li>");
+    expect(found).toContain("<li>댓글 1개</li>");
     expect(found).not.toContain(FAN.id);
   });
 
@@ -250,23 +250,23 @@ describe("time zone", () => {
     const cookie = await w.signIn();
     const text = async (path: string) => (await w.fetch(path, { headers: { cookie } })).text();
 
-    expect(await text("/dashboard")).toContain("Times are in UTC");
-    expect(await text("/dashboard/activity")).toContain("Nov 4, 12:00 PM");
+    expect(await text("/dashboard")).toContain("시간은 UTC 기준이에요");
+    expect(await text("/dashboard/activity")).toContain("11월 4일 오후 12:00");
     const settings = await text("/dashboard/settings");
     expect(settings).toContain("<option selected>UTC</option>");
     expect(settings).toContain("<option>America/Toronto</option>");
 
     // A name Intl doesn't know is not saved.
     await w.fetch("/dashboard/settings/time-zone", form(cookie, { time_zone: "Mars/Olympus" }));
-    expect(await text("/dashboard/activity")).toContain("Nov 4, 12:00 PM");
+    expect(await text("/dashboard/activity")).toContain("11월 4일 오후 12:00");
 
     await w.fetch("/dashboard/settings/time-zone", form(cookie, { time_zone: "America/Toronto" }));
     expect(await text("/dashboard/settings")).toContain("<option selected>America/Toronto</option>");
     const home = await text("/dashboard");
-    expect(home).not.toContain("Times are in UTC");
-    expect(home).toContain('title="Started Nov 4, ');
-    expect(home).toContain("Last webhook: Nov 4, 7:00 AM");
-    expect(await text("/dashboard/activity")).toContain("Nov 4, 7:00 AM");
+    expect(home).not.toContain("시간은 UTC 기준이에요");
+    expect(home).toContain('title="시작 11월 4일 ');
+    expect(home).toContain("마지막 웹훅: 11월 4일 오전 7:00");
+    expect(await text("/dashboard/activity")).toContain("11월 4일 오전 7:00");
   });
 });
 
@@ -321,15 +321,15 @@ describe("the Settings forms say when they've saved", () => {
   const note = (word: string) => `role="status">${word}</span>`;
 
   it.each([
-    ["contact", { sender_name: "Sam Lee", sender_address: "PO Box 1, Testville", contact: "" }, "contact", "sender", "Saved"],
-    ["time-zone", { time_zone: "America/Toronto" }, "time-zone", "time-zone", "Saved"],
-    ["defaults", { default_link_label: "Open the guide" }, "defaults", "defaults", "Saved"],
-    ["clicks", { do: "off" }, "clicks", "clicks", "Saved"],
-    ["export", { do: "new" }, "export", "sheets", "New link made"],
-    ["export", { do: "revoke" }, "export-off", "sheets", "Turned off"],
-    ["webhook", { do: "save", url: "https://receiver.example/hook", secret: SECRET }, "webhook", "webhook", "Saved"],
-    ["webhook", { do: "off" }, "webhook-off", "webhook", "Turned off"],
-    ["api-token", { do: "revoke" }, "api-token-off", "api-token", "Revoked"],
+    ["contact", { sender_name: "Sam Lee", sender_address: "PO Box 1, Testville", contact: "" }, "contact", "sender", "저장됨"],
+    ["time-zone", { time_zone: "America/Toronto" }, "time-zone", "time-zone", "저장됨"],
+    ["defaults", { default_link_label: "Open the guide" }, "defaults", "defaults", "저장됨"],
+    ["clicks", { do: "off" }, "clicks", "clicks", "저장됨"],
+    ["export", { do: "new" }, "export", "sheets", "새 링크 만듦"],
+    ["export", { do: "revoke" }, "export-off", "sheets", "꺼짐"],
+    ["webhook", { do: "save", url: "https://receiver.example/hook", secret: SECRET }, "webhook", "webhook", "저장됨"],
+    ["webhook", { do: "off" }, "webhook-off", "webhook", "꺼짐"],
+    ["api-token", { do: "revoke" }, "api-token-off", "api-token", "취소됨"],
   ])("%s with %j", async (path, data, done, card, word) => {
     const cookie = await w.signIn();
     const res = await w.fetch(`/dashboard/settings/${path}`, form(cookie, data as Record<string, string>));
@@ -382,7 +382,7 @@ describe("the flows a new campaign starts from", () => {
 
   it.each(["", "?flow=link", "?flow=nonsense"])("%s: the link in the first DM, with no button or email ask", async (query) => {
     const page = await start(query);
-    expect(page).toContain("<b>DM with the link</b>");
+    expect(page).toContain("<b>링크를 담은 DM</b>");
     expect(page).toMatch(/name="opening_button" type="text" value=""/);
     expect(page).toMatch(/name="email_mode" value="none" checked/);
     expect(page).not.toMatch(/name="email_mode" value="(optional|first)" checked/);
@@ -390,12 +390,12 @@ describe("the flows a new campaign starts from", () => {
 
   it("a button, then the link with an email ask that stays optional", async () => {
     const page = await start("?flow=email");
-    expect(page).toContain("<b>DM with a button, then ask for their email</b>");
-    expect(page).toMatch(/name="opening_button" type="text" value="Send me the link"/);
+    expect(page).toContain("<b>버튼 DM 후 이메일 요청</b>");
+    expect(page).toMatch(/name="opening_button" type="text" value="링크 받기"/);
     expect(page).toMatch(/name="email_mode" value="optional" checked/);
     expect(page).not.toMatch(/name="email_mode" value="first" checked/);
     // The line people answer says what they will get and that they can unsubscribe.
-    expect(page).toContain("my next ones as they come out. Unsubscribe anytime.");
+    expect(page).toContain("새 소식이 나올 때마다 보내드릴게요. 언제든 수신 거부할 수 있어요.");
   });
 
   it("starts from the owner's own wording in Settings, in the form and through the API, and from OwnChats' own for what is left empty", async () => {
@@ -417,7 +417,7 @@ describe("the flows a new campaign starts from", () => {
     expect(page).toContain("I&#39;ll write when the next one is out. Unsubscribe anytime.</textarea>");
     expect(page).toContain('name="optional_thanks_button" type="text" value="About me"');
     // Left empty in Settings: OwnChats' own thank-you.
-    expect(page).toContain("Thanks, you&#39;re on the list!</textarea>");
+    expect(page).toContain("고마워요, 등록됐어요!</textarea>");
 
     const made = await w.fetch("/dashboard/settings/api-write-token", form(cookie, { do: "new" }));
     const token = (await made.text()).match(/ocw_[A-Za-z0-9_-]+/)![0];
@@ -432,13 +432,13 @@ describe("the flows a new campaign starts from", () => {
       link_text: own.default_link_text,
       links: JSON.stringify([{ url: "https://example.com/seo", label: "Open the guide" }]),
       optional_prompt: own.default_optional_prompt,
-      optional_thanks: "Thanks, you're on the list!",
+      optional_thanks: "고마워요, 등록됐어요!",
       optional_thanks_button: "About me",
     });
 
     // Emptied again: back to OwnChats' own.
     await w.fetch("/dashboard/settings/defaults", form(cookie, { default_link_text: "", default_link_label: "", default_optional_prompt: "", default_optional_thanks: "", default_thanks_button: "" }));
-    expect(await start("?flow=email")).toContain('name="link_label_0" type="text" value="Open"');
+    expect(await start("?flow=email")).toContain('name="link_label_0" type="text" value="열기"');
   });
 
   it("saves the wording for someone who already gave their email, and goes back to OwnChats' own when emptied", async () => {

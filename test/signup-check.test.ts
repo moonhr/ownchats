@@ -18,7 +18,7 @@ beforeEach(async () => {
 
 const CHECK = "https://signups.example.net/ownchats/signup-check";
 const BROWSER = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 400.0.0.27.92";
-const ASK = /Reply with your email/;
+const ASK = /이메일 주소를 답장으로/;
 
 const yes = (at: number) => ({ status: 200, body: JSON.stringify({ signed_up: true, signed_up_at: new Date(at).toISOString() }) });
 const no = { status: 200, body: JSON.stringify({ signed_up: false }) };
@@ -350,10 +350,10 @@ describe("the setting", () => {
   it("is saved with a wait of 1 to 60 minutes, once there is a signing secret", async () => {
     const cookie = await w.signIn();
     const save = (data: Record<string, string>) => w.fetch("/dashboard/settings/signup-check", form(cookie, { do: "save", ...data }));
-    expect(await (await save({ url: CHECK, wait: "10" })).text()).toContain("signing secret first");
+    expect(await (await save({ url: CHECK, wait: "10" })).text()).toContain("먼저 리드 웹훅 서명 시크릿을");
     await w.lead_webhook();
-    expect(await (await save({ url: "http://signups.example.net/check", wait: "10" })).text()).toContain("must start with https://");
-    expect(await (await save({ url: CHECK, wait: "61" })).text()).toContain("from 1 to 60");
+    expect(await (await save({ url: "http://signups.example.net/check", wait: "10" })).text()).toContain("https://로 시작해야 해요");
+    expect(await (await save({ url: CHECK, wait: "61" })).text()).toContain("1~60 사이의 정수");
     expect(await stored()).toEqual({});
 
     expect((await save({ url: CHECK, wait: "" })).status).toBe(303);
@@ -362,11 +362,11 @@ describe("the setting", () => {
     w.clock.advance(HOUR);
     await save({ url: CHECK, wait: "25" });
     expect(await stored()).toMatchObject({ signup_check_wait: "25", signup_check_since: since });
-    expect(await (await w.fetch("/privacy")).text()).toContain("whether the code signed up");
+    expect(await (await w.fetch("/privacy")).text()).toContain("그 코드로 가입했는지 확인해요");
 
     await w.fetch("/dashboard/settings/signup-check", form(cookie, { do: "off" }));
     expect(await stored()).toEqual({ signup_check_since: since });
-    expect(await (await w.fetch("/privacy")).text()).not.toContain("whether the code signed up");
+    expect(await (await w.fetch("/privacy")).text()).not.toContain("그 코드로 가입했는지 확인해요");
   });
 
   it("keeps the wait within bounds", () => {

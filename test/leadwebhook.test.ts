@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { OPEN_PAYLOAD_PREFIX } from "../src/campaigns";
+import { DEFAULTS, OPEN_PAYLOAD_PREFIX } from "../src/campaigns";
 import type { Ctx } from "../src/context";
 import { hmacSha256Hex } from "../src/crypto";
 import { MAX_ATTEMPTS, RETRY_DELAYS, webhookConfig } from "../src/leadwebhook";
@@ -80,10 +80,10 @@ describe("lead webhook", () => {
       consent: { wording: lead!.consent_text, given_at: at, channel: "instagram_dm" },
     });
     // The consent wording is the line the person answered.
-    expect(lead!.consent_text).toBe("Want more like this? Reply with your email and I'll send you my next ones as they come out. Unsubscribe anytime.");
+    expect(lead!.consent_text).toBe(DEFAULTS.optionalPrompt);
 
     // The person got their thank-you, and the attempt is in the log under them.
-    expect(w.meta.sentTo(FAN.id).at(-1)!.message).toMatchObject({ kind: "buttons", text: "Thanks, you're on the list!", buttons: [{ title: "Privacy", url: `${BASE}/privacy` }] });
+    expect(w.meta.sentTo(FAN.id).at(-1)!.message).toMatchObject({ kind: "buttons", text: "고마워요, 등록됐어요!", buttons: [{ title: "개인정보 처리방침", url: `${BASE}/privacy` }] });
     expect(await webhookLog()).toEqual([
       expect.objectContaining({ outcome: "sent", reason: "lead.created delivered (HTTP 200)", campaign_id: id, ig_user_id: FAN.id }),
     ]);
@@ -277,17 +277,17 @@ describe("lead webhook settings", () => {
   it("need an https URL and a secret of 16 characters, keep the secret encrypted and never show it", async () => {
     const cookie = await w.signIn();
     const save = (data: Record<string, string>) => w.fetch("/dashboard/settings/webhook", form(cookie, { do: "save", ...data }));
-    expect(await (await save({ url: "http://hooks.example.net/x", secret: WEBHOOK_SECRET })).text()).toContain("must start with https://");
-    expect(await (await save({ url: "https://hooks.example.net/x", secret: "short" })).text()).toContain("at least 16 characters");
-    expect(await (await save({ url: "https://hooks.example.net/x" })).text()).toContain("Choose a signing secret");
+    expect(await (await save({ url: "http://hooks.example.net/x", secret: WEBHOOK_SECRET })).text()).toContain("https://로 시작해야 해요");
+    expect(await (await save({ url: "https://hooks.example.net/x", secret: "short" })).text()).toContain("16자 이상이어야");
+    expect(await (await save({ url: "https://hooks.example.net/x" })).text()).toContain("서명 시크릿도 정하세요");
     expect((await save({ url: "https://hooks.example.net/x", secret: WEBHOOK_SECRET })).status).toBe(303);
 
     const stored = await env.DB.prepare("SELECT value FROM settings WHERE key = 'lead_webhook_secret'").first<{ value: string }>();
     expect(stored!.value).not.toContain(WEBHOOK_SECRET);
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
     expect(page).not.toContain(WEBHOOK_SECRET);
-    expect(page).toContain("Saved. Type a new one to replace it.");
-    expect(page).toContain("Send a test lead");
+    expect(page).toContain("저장됨. 바꾸려면 새로 입력하세요.");
+    expect(page).toContain("테스트 리드 보내기");
 
     // Saving the URL again without typing the secret keeps the secret.
     expect((await save({ url: "https://hooks.example.net/y" })).status).toBe(303);
@@ -314,19 +314,19 @@ describe("lead webhook settings", () => {
     const cookie = await w.signIn();
     await w.fetch("/dashboard/settings/contact", form(cookie, { sender_name: "Invented Creator", sender_address: "PO Box 123\nInvented City", contact: "" }));
     const page = await (await w.fetch("/dashboard/campaigns/new", { headers: { cookie } })).text();
-    expect(page).toContain("I&#39;ll send you my next ones as they come out. Unsubscribe anytime.</textarea>");
-    expect(page).toContain('name="optional_thanks_button" type="text" value="Privacy"');
+    expect(page).toContain("새 소식이 나올 때마다 보내드릴게요. 언제든 수신 거부할 수 있어요.</textarea>");
+    expect(page).toContain('name="optional_thanks_button" type="text" value="개인정보 처리방침"');
     const privacy = await (await w.fetch("/privacy")).text();
-    expect(privacy).toContain("Invented Creator (@test_creator on Instagram)<br>PO Box 123<br>Invented City");
-    expect(privacy).toContain("unsubscribe");
+    expect(privacy).toContain("Invented Creator (인스타그램 @test_creator)<br>PO Box 123<br>Invented City");
+    expect(privacy).toContain("수신은 이메일 안의 링크나");
     // The privacy page says the email goes to an email tool only once a webhook is set up.
-    expect(privacy).toContain("It is not shared with anyone else.");
+    expect(privacy).toContain("다른 누구와도 공유하지 않아요.");
     await w.lead_webhook();
-    expect(await (await w.fetch("/privacy")).text()).toContain("passed, with your Instagram name and the wording you agreed to, to the email service");
+    expect(await (await w.fetch("/privacy")).text()).toContain("인스타그램 이름, 동의한 문구와 함께");
   });
 });
 
-describe("Send a test lead", () => {
+describe("테스트 리드 보내기", () => {
   it("posts a lead marked as a test, built exactly like a real one, to the address the owner types, and logs it", async () => {
     await w.lead_webhook();
     const id = await w.campaign({
@@ -340,7 +340,7 @@ describe("Send a test lead", () => {
     const res = await w.fetch("/dashboard/settings/test-lead", form(cookie, { email: "owner@example.org", name: "", campaign_id: String(id) }));
     expect(res.status).toBe(303);
     const page = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
-    expect(page).toContain("Test lead delivered (HTTP 200).");
+    expect(page).toContain("테스트 리드 전달됨 (HTTP 200).");
 
     const [req] = w.receiver.received as [Received];
     expect(req.headers["x-ownchats-event"]).toBe("lead.created");
@@ -378,7 +378,7 @@ describe("Send a test lead", () => {
     const cookie = await w.signIn();
     const res = await w.fetch("/dashboard/settings/test-lead", form(cookie, { email: "owner@example.org" }));
     const page = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
-    expect(page).toContain("The test lead didn't get through yet (HTTP 502). OwnChats tries again at");
+    expect(page).toContain("테스트 리드가 아직 전달되지 않았어요 (HTTP 502). 실제 리드처럼");
     w.clock.advance(RETRY_DELAYS[0]!);
     await w.cron();
     expect(w.receiver.received).toHaveLength(2);
@@ -386,7 +386,7 @@ describe("Send a test lead", () => {
       ["queued", "Test lead.created: HTTP 502, retrying in 1 minute"],
       ["sent", "Test lead.created delivered (HTTP 200)"],
     ]);
-    expect(await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text()).toContain("Recent deliveries");
+    expect(await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text()).toContain("최근 전달");
   });
 
   it("works before any campaign exists, and refuses a bad address or a missing webhook", async () => {

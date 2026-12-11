@@ -74,7 +74,7 @@ describe("liking answered comments", () => {
 
     const cookie = await w.signIn();
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
-    expect(page).toContain("Meta refused the last like for a missing permission");
+    expect(page).toContain("권한이 없어 Meta가 마지막 좋아요를 거부했어요");
 
     await w.sendComment(w.comment("agents", FAN2));
     expect((await settings()).like_problem).toBeUndefined();
@@ -86,7 +86,7 @@ describe("liking answered comments", () => {
       w.fetch("/dashboard/settings/likes", { method: "POST", headers: { cookie, origin: BASE, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ do: value }), redirect: "manual" });
     await post("on");
     expect((await settings()).like_comments).toBe("on");
-    expect(await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text()).toMatch(/role="switch" aria-checked="true" aria-label="Like answered comments"/);
+    expect(await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text()).toMatch(/role="switch" aria-checked="true" aria-label="응답한 댓글에 좋아요"/);
     await post("off");
     expect((await settings()).like_comments).toBeUndefined();
   });

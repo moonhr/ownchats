@@ -369,10 +369,10 @@ describe("the step after a tap", () => {
 
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("Waiting on a refused send<span> · 1</span>");
+    expect(page).toContain("거부된 발송 대기<span> · 1</span>");
     expect(page).toContain(`@${FAN.username}`);
-    expect(page).toContain("OwnChats stopped retrying after 9 tries so far.");
-    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain('1 person waiting on Agents library</a></b><span class="u-st">1 h left</span>');
+    expect(page).toContain("재시도를 멈췄어요 (지금까지 9번 시도).");
+    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain('Agents library에서 1명 대기 중</a></b><span class="u-st">1시간 남음</span>');
 
     w.meta.clearFailures();
     const conversationId = (await env.DB.prepare("SELECT id FROM conversations").first<{ id: number }>())!.id;
@@ -417,7 +417,7 @@ describe("private replies refused for a passing reason", () => {
 
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("Didn't get the first DM.");
+    expect(page).toContain("아직 못 받음: 첫 DM.");
     w.meta.clearFailures();
     const res = await w.fetch(`/dashboard/campaigns/${id}/send`, {
       method: "POST",
@@ -481,11 +481,11 @@ describe("sends refused before automatic retries, and answered by hand", () => {
     expect(count("sendPrivateReply")).toBe(0);
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("Waiting on a refused send<span> · 1</span>");
-    expect(page).toContain("Refused before OwnChats retried on its own: answer by hand.");
-    expect(page).toContain("Already answered by hand</button>");
-    expect(page).toContain("Copy reply</button>");
-    expect(page).not.toContain(">Send</button>");
+    expect(page).toContain("거부된 발송 대기<span> · 1</span>");
+    expect(page).toContain("자동 재시도 전에 거부됐어요. 직접 답해 주세요.");
+    expect(page).toContain("이미 직접 답함</button>");
+    expect(page).toContain("답장 복사</button>");
+    expect(page).not.toContain(">보내기</button>");
     // Send is refused for it all the same.
     expect((await form(cookie, `/dashboard/campaigns/${id}/send`, { type: "comment", id: c.id })).headers.get("location")).toBe(`/dashboard/campaigns/${id}?sent=none#to-check`);
 
@@ -494,12 +494,12 @@ describe("sends refused before automatic retries, and answered by hand", () => {
     expect(w.meta.sent).toHaveLength(0);
     const after = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
     expect(after).not.toContain("Waiting on a refused send");
-    expect(after).toContain("by you, in Instagram");
+    expect(after).toContain("인스타그램에서 직접");
     expect((await w.activity()).at(-1)).toMatchObject({ kind: "by_hand", outcome: "saved", reason: "first DM answered by hand", comment_id: c.id });
     // A second click marks nothing.
     expect((await form(cookie, `/dashboard/campaigns/${id}/by-hand`, { type: "comment", id: c.id })).headers.get("location")).toBe(`/dashboard/campaigns/${id}?sent=none#to-check`);
     // They count once, as a person answered by hand, and a later comment from them gets no second DM.
-    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain('by hand"><b>1</b> answered</span>');
+    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain('직접 1"><b>1</b> 응답</span>');
     await w.sendComment(w.comment("agents please", FAN));
     expect(w.meta.sent).toHaveLength(0);
   });
@@ -516,15 +516,15 @@ describe("sends refused before automatic retries, and answered by hand", () => {
     w.clock.advance(2 * DAY);
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("t get the message after their tap.");
-    expect(page).toContain("window for OwnChats to send this has closed: answer by hand.");
-    expect(page).not.toContain(">Send</button>");
+    expect(page).toContain("아직 못 받음: 버튼 누른 뒤 메시지.");
+    expect(page).toContain("발송 기간이 끝났어요. 직접 답해 주세요.");
+    expect(page).not.toContain(">보내기</button>");
     const conversationId = (await env.DB.prepare("SELECT id FROM conversations").first<{ id: number }>())!.id;
     await form(cookie, `/dashboard/campaigns/${id}/by-hand`, { type: "message", id: String(conversationId) });
     expect(await env.DB.prepare("SELECT state, answered_by_hand_at FROM conversations").first()).toEqual({ state: "done", answered_by_hand_at: w.clock.now() });
     const after = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
     expect(after).not.toContain("Waiting on a refused send");
-    expect(after).toContain("DM sent, rest by you in Instagram");
+    expect(after).toContain("DM 보냄, 나머지는 인스타그램에서 직접");
     expect(after).not.toContain("link sent");
     expect(w.meta.sentTo(FAN.id).filter((s) => s.kind === "message")).toHaveLength(0);
   });
@@ -535,7 +535,7 @@ describe("sends refused before automatic retries, and answered by hand", () => {
     for (let i = 0; i < 20; i++) w.meta.failNext("sendMessage", OUTAGE());
     await w.tap(FAN.id, `${OPEN_PAYLOAD_PREFIX}${id}`);
     const cookie = await w.signIn();
-    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain(">Send</button>");
+    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain(">보내기</button>");
     const conversationId = (await env.DB.prepare("SELECT id FROM conversations").first<{ id: number }>())!.id;
     await form(cookie, `/dashboard/campaigns/${id}/by-hand`, { type: "message", id: String(conversationId) });
     const tries = count("sendMessage");

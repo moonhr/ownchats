@@ -31,7 +31,7 @@ describe("the app switcher", () => {
 
   it("shows the plain name, linking home, while no apps are set", async () => {
     const bar = await top();
-    expect(bar).toContain(`<a class="brand" href="/" title="Home">OwnChats</a>`);
+    expect(bar).toContain(`<a class="brand" href="/" title="홈">OwnChats</a>`);
     expect(bar).not.toContain(`<details class="apps"`);
   });
 
@@ -39,7 +39,7 @@ describe("the app switcher", () => {
     settable.APP_SWITCHER = JSON.stringify(APPS);
     for (const path of ["/dashboard", "/dashboard/leads", "/dashboard/activity", "/dashboard/settings", "/setup"]) {
       const bar = await top(path);
-      expect(bar).toContain(`<details class="apps"><summary aria-label="OwnChats: switch app"`);
+      expect(bar).toContain(`<details class="apps"><summary aria-label="OwnChats: 앱 전환"`);
       const links = [...bar.matchAll(/<div class="menu">(.*?)<\/div><\/details>/gs)][0]![1]!;
       const items = [...links.matchAll(/<a ([^>]*)>.*?<b>(.*?)<\/b><small>(.*?)<\/small>/g)].map((m) => [m[1], m[2], m[3]]);
       expect(items).toEqual([
@@ -50,9 +50,9 @@ describe("the app switcher", () => {
       expect(links).not.toContain("target=");
       expect(links.match(/class="tick"/g)).toHaveLength(1);
       // The rest of the bar stays as it was.
-      expect(bar).toContain(`<nav class="tabs" aria-label="Main">`);
+      expect(bar).toContain(`<nav class="tabs" aria-label="메인">`);
       expect(bar).toContain(`href="/setup"`);
-      expect(bar).toContain(`<form method="post" action="/logout"><button>Sign out</button></form>`);
+      expect(bar).toContain(`<form method="post" action="/logout"><button>로그아웃</button></form>`);
     }
   });
 
@@ -62,7 +62,7 @@ describe("the app switcher", () => {
   });
 
   it("falls back to the plain name when the list is not valid", () => {
-    const plain = `<a class="brand" href="/" title="Home">OwnChats</a>`;
+    const plain = `<a class="brand" href="/" title="홈">OwnChats</a>`;
     const bad: unknown[] = [
       undefined,
       "",

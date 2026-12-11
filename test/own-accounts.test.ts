@@ -150,7 +150,7 @@ describe("your own accounts", () => {
     const res = await save("owner.second\nnot-a-name!");
     expect(res.status).toBe(200);
     const page = await res.text();
-    expect(page).toContain("Not an Instagram username: not-a-name!");
+    expect(page).toContain("인스타그램 사용자명이 아니에요: not-a-name!");
     expect(page).toContain("owner.second\nnot-a-name!</textarea>");
     expect(await saved()).toEqual([]);
   });
@@ -159,8 +159,8 @@ describe("your own accounts", () => {
     await everything(OWN);
     await save("owner.second, never.seen");
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie: await w.signIn() } })).text();
-    expect(page).toContain("@owner.second: left out");
-    expect(page).toContain("@never.seen: nothing seen from it yet");
+    expect(page).toContain("@owner.second: 집계 제외 중");
+    expect(page).toContain("@never.seen: 아직 활동 없음");
   });
 });
 

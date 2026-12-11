@@ -47,7 +47,7 @@ describe("video id", () => {
   it("refuses an id with spaces or other characters", async () => {
     const res = await w.fetch("/dashboard/campaigns/new", form({ ...NEW, video_id: "SF 14!" }));
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("The video id can use letters, digits");
+    expect(await res.text()).toContain("영상 ID에는 영문, 숫자");
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM campaigns").first()).toEqual({ n: 0 });
   });
 });
@@ -78,14 +78,14 @@ describe("Trial Reels", () => {
   it("is false and null on a campaign that is no trial", async () => {
     await w.campaign();
     expect((await apiCampaigns())[0]).toMatchObject({ trial: false, trial_of: null });
-    expect(await dashboard()).not.toContain('class="u-pill">Trial');
+    expect(await dashboard()).not.toContain('class="u-pill">체험판');
   });
 
   it("refuses an original without the trial tick, a bad id, and a video as its own trial", async () => {
     for (const [data, message] of [
-      [{ trial_of: "SF-9" }, "Only a Trial Reel can be a trial of another video"],
-      [{ trial: "on", trial_of: "SF 9!" }, "video id can use letters, digits"],
-      [{ trial: "on", video_id: "SF-9", trial_of: "sf-9" }, "A video can&#39;t be a trial of itself."],
+      [{ trial_of: "SF-9" }, "체험판 릴스만 다른 영상의 체험판이 될 수 있어요"],
+      [{ trial: "on", trial_of: "SF 9!" }, "영상 ID에는 영문, 숫자"],
+      [{ trial: "on", video_id: "SF-9", trial_of: "sf-9" }, "영상이 자기 자신의 체험판일 수는 없어요."],
     ] as const) {
       const res = await w.fetch("/dashboard/campaigns/new", form({ ...NEW, ...data }));
       expect(res.status).toBe(200);
@@ -99,28 +99,28 @@ describe("Trial Reels", () => {
     const trial = await w.campaign({ name: "Garden plan guide (SF-37)", videoId: "SF-37", trial: true, trialOf: "sf-9", mediaId: "18000000000000037" });
     await env.DB.prepare("INSERT INTO media_stats (media_id, fetched_at, posted_at) VALUES (?, 0, ?)").bind("18000000000000037", w.clock.now() - 3 * 3600_000).run();
     const trialPage = await dashboard(`/dashboard/campaigns/${trial}`);
-    expect(trialPage).toContain(`<span class="pill trial">Trial of <a href="/dashboard/campaigns/${original}" title="Garden plan">sf-9</a></span>`);
+    expect(trialPage).toContain(`<span class="pill trial"><a href="/dashboard/campaigns/${original}" title="Garden plan">sf-9</a>의 체험판</span>`);
     // The id stands before the name, so the name's own "(SF-37)" is left off.
     expect(trialPage).toContain('<span class="u-id">SF-37</span>Garden plan guide <span class="pill trial">');
-    expect(trialPage).toMatch(/<dt>Posted<\/dt><dd><span title="[^"]+">3 h ago<\/span><\/dd>/);
-    expect(await dashboard(`/dashboard/campaigns/${original}`)).toContain(`<span class="pill trial">Trialled as <a href="/dashboard/campaigns/${trial}" title="Garden plan guide (SF-37)">SF-37</a></span>`);
+    expect(trialPage).toMatch(/<dt>게시<\/dt><dd><span title="[^"]+">3시간 전<\/span><\/dd>/);
+    expect(await dashboard(`/dashboard/campaigns/${original}`)).toContain(`<span class="pill trial">체험판: <a href="/dashboard/campaigns/${trial}" title="Garden plan guide (SF-37)">SF-37</a></span>`);
     // In the list a row opens its page, so the trial is a pill and its original the quiet detail, with no link inside.
     const list = await dashboard();
-    expect(list).toContain(`<span class="u-id">SF-37</span><a class="u-rl" href="/dashboard/campaigns/${trial}" title="Started `);
-    expect(list).toContain(`">Garden plan guide</a><span class="u-pill">Trial</span>`);
-    expect(list).toContain('<span class="u-pill">Trial</span> <span class="u-fact">trial of sf-9</span>');
-    expect(list).toContain("Posted 3 h ago, no comment yet");
+    expect(list).toContain(`<span class="u-id">SF-37</span><a class="u-rl" href="/dashboard/campaigns/${trial}" title="시작 `);
+    expect(list).toContain(`">Garden plan guide</a><span class="u-pill">체험판</span>`);
+    expect(list).toContain('<span class="u-pill">체험판</span> <span class="u-fact">sf-9의 체험판</span>');
+    expect(list).toContain("3시간 전 게시, 아직 댓글 없음");
     expect(list).not.toContain('class="pill trial"');
   });
 
   it("names an original without linking when no campaign, or more than one, has its id", async () => {
     const lone = await w.campaign({ name: "Trial of nothing", trial: true, trialOf: "SF-1" });
     const idea = await w.campaign({ name: "A new idea", trial: true });
-    expect(await dashboard(`/dashboard/campaigns/${lone}`)).toContain('<span class="pill trial">Trial of SF-1</span>');
-    expect(await dashboard(`/dashboard/campaigns/${idea}`)).toContain('<span class="pill trial">Trial</span>');
+    expect(await dashboard(`/dashboard/campaigns/${lone}`)).toContain('<span class="pill trial">SF-1의 체험판</span>');
+    expect(await dashboard(`/dashboard/campaigns/${idea}`)).toContain('<span class="pill trial">체험판</span>');
     await w.campaign({ name: "First", videoId: "SF-1" });
     await w.campaign({ name: "Second", videoId: "SF-1" });
-    expect(await dashboard(`/dashboard/campaigns/${lone}`)).toContain('<span class="pill trial">Trial of SF-1</span>');
+    expect(await dashboard(`/dashboard/campaigns/${lone}`)).toContain('<span class="pill trial">SF-1의 체험판</span>');
   });
 
   it("is set by the API when it creates a campaign, where naming the original is enough", async () => {
@@ -160,7 +160,7 @@ describe("Trial Reels", () => {
     const original = await w.campaign({ name: "Garden plan" });
     const copy = await w.campaign({ name: "Trial copy", videoId: "SF-37", trial: true, trialOf: "SF-9" });
     expect((await post(`/api/campaigns/${original}`, { video_id: " SF-9 " })).status).toBe(200);
-    expect(await dashboard(`/dashboard/campaigns/${copy}`)).toContain(`Trial of <a href="/dashboard/campaigns/${original}"`);
+    expect(await dashboard(`/dashboard/campaigns/${copy}`)).toContain(`<span class="pill trial"><a href="/dashboard/campaigns/${original}"`);
     expect((await w.activity()).at(-1)).toMatchObject({ kind: "api", reason: expect.stringContaining('video id "" to "SF-9"') });
     for (const body of [{ video_id: 9 }, { video_id: "SF 9!" }]) expect((await post(`/api/campaigns/${original}`, body)).status).toBe(422);
     const waiting = { mediaId: null, mediaLabel: null, nextPostAfter: w.clock.now() };
@@ -264,8 +264,8 @@ describe("POST /api/campaigns", () => {
       waiting_since: "2026-11-04T12:00:00.000Z",
       email_mode: "optional",
       email_tag: "guideRequested",
-      opening_button: "Send me the link",
-      links: [{ url: "https://example.com/guides/seo", label: "Open" }],
+      opening_button: "링크 받기",
+      links: [{ url: "https://example.com/guides/seo", label: "열기" }],
       link_title: "Check your website's SEO with Claude",
       active: true,
       dm_keyword: false,
@@ -402,7 +402,7 @@ describe("POST /api/campaigns", () => {
         expect(res.status, JSON.stringify(body)).toBe(422);
         expect(((await res.json()) as { errors: string[] }).errors.length).toBeGreaterThan(0);
       }
-      expect(((await (await rename(id, { link_title: "x".repeat(201) })).json()) as { error: string }).error).toContain("Keep the link's title under 200 characters.");
+      expect(((await (await rename(id, { link_title: "x".repeat(201) })).json()) as { error: string }).error).toContain("링크 제목은 200자 미만이어야 해요.");
       expect(((await (await rename(id, { name: "Fine", active: false })).json()) as { error: string }).error).toContain("Only `name`, `link`, `link_title`, `keywords`, `add_keywords`, `video_id`, `trial` and `trial_of`");
       expect((await rename(id, { link_title: "x".repeat(200) })).status).toBe(200);
       expect(await row(id)).toEqual({ ...before, link_title: "x".repeat(200), updated_at: expect.any(Number) });
@@ -467,7 +467,7 @@ describe("POST /api/campaigns", () => {
           expect(res.status, JSON.stringify(body)).toBe(422);
           expect(((await res.json()) as { errors: string[] }).errors.length).toBeGreaterThan(0);
         }
-        expect(((await (await rename(id, { keywords: [] })).json()) as { error: string }).error).toContain("Add at least one keyword");
+        expect(((await (await rename(id, { keywords: [] })).json()) as { error: string }).error).toContain("키워드를 하나 이상 넣거나");
         expect(await keywordsOf(id)).toEqual(["SETUP"]);
       });
 
@@ -578,7 +578,7 @@ describe("changing a campaign's link through the API", () => {
       expect(res.status, JSON.stringify(link)).toBe(422);
     }
     const res = await post(`/api/campaigns/${id}`, { link: "not a link" });
-    expect(((await res.json()) as { error: string }).error).toContain('"not a link" is not a full web address');
+    expect(((await res.json()) as { error: string }).error).toContain('"not a link"은 올바른 주소가 아니에요');
     expect(await row(id)).toEqual(before);
   });
 

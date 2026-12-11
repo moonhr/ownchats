@@ -45,7 +45,7 @@ const waiting = (ago = 10 * MINUTE, overrides = {}) => w.campaign({ mediaId: nul
 const fields = {
   name: "Agents library",
   keywords: "AGENTS",
-  link_text: "Here you go:",
+  link_text: "여기 있어요:",
   link_url_0: "https://example.com/library",
   link_label_0: "Open",
   active: "on",
@@ -68,7 +68,7 @@ describe("a campaign on the next post", () => {
     const cookie = await w.signIn();
     const form = await (await w.fetch("/dashboard/campaigns/new", { headers: { cookie } })).text();
     expect(form).toContain('value="next"');
-    expect(form).toContain("The next post you publish");
+    expect(form).toContain("다음에 올릴 게시물");
 
     expect((await post(cookie, "/dashboard/campaigns/new", { ...fields, media_id: "next", any_comment: "on" })).status).toBe(303);
     const [c] = await listCampaigns(env.DB);
@@ -78,7 +78,7 @@ describe("a campaign on the next post", () => {
     w.clock.advance(5 * MINUTE);
     const edit = await (await w.fetch(`/dashboard/campaigns/${c!.id}/edit`, { headers: { cookie } })).text();
     expect(edit).toMatch(/value="next" checked/);
-    expect(edit).toContain("waiting since");
+    expect(edit).toContain("부터 기다리는 중");
     expect((await post(cookie, `/dashboard/campaigns/${c!.id}`, { ...fields, media_id: "next", name: "Renamed" })).status).toBe(303);
     expect(await campaignRow(c!.id)).toEqual({ media_id: null, media_label: null, next_post_after: since });
 
@@ -112,7 +112,7 @@ describe("a campaign on the next post", () => {
 
     const cookie = await w.signIn();
     const own = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(own).toContain("on Five agents that run my week");
+    expect(own).toContain("Five agents that run my week");
   });
 
   it("takes the post whose caption asks for its keyword, so two can wait at once", async () => {
@@ -258,22 +258,22 @@ describe("a campaign on the next post", () => {
     const id = await waiting();
     const cookie = await w.signIn();
     const pageText = async (path: string) => (await w.fetch(path, { headers: { cookie } })).text();
-    expect(await pageText("/dashboard")).toContain("Waiting for your next post");
-    expect(await pageText(`/dashboard/campaigns/${id}`)).toContain("on your next post (waiting for it)");
+    expect(await pageText("/dashboard")).toContain("다음 게시물 기다리는 중");
+    expect(await pageText(`/dashboard/campaigns/${id}`)).toContain("다음에 올릴 게시물 (기다리는 중)에");
 
     w.meta.failNext("listMedia", new MetaError("Service temporarily unavailable", 503, 2));
     await w.cron();
     let page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).toContain("Waiting for your next post.");
-    expect(page).toContain("The last check failed");
+    expect(page).toContain("다음 게시물을 기다리는 중이에요.");
+    expect(page).toContain("마지막 확인 실패");
     expect((await campaignRow(id))!.next_post_after).not.toBeNull();
 
     w.clock.advance(MINUTE);
     w.meta.media = [media(OLD_POST, w.clock.now() - DAY)];
     await w.cron();
     page = await pageText(`/dashboard/campaigns/${id}`);
-    expect(page).not.toContain("The last check failed");
-    expect(page).toContain("Last check:");
+    expect(page).not.toContain("마지막 확인 실패");
+    expect(page).toContain("마지막 확인:");
 
     const tokenPage = await (await post(cookie, "/dashboard/settings/api-token", { do: "new" })).text();
     const token = tokenPage.match(/oc_[A-Za-z0-9_-]+/)![0];

@@ -64,7 +64,7 @@ describe("a DM written instead of tapping", () => {
     w.clock.advance(2 * 24 * HOUR);
     await w.sendDm(FAN.id, "can you send me the link");
     expect(await links()).toEqual([]);
-    await w.sendDm(FAN.id, "Send me the link!");
+    await w.sendDm(FAN.id, "링크 받기!");
     expect(await links()).toEqual(["reply instead of tap"]);
   });
 
@@ -93,7 +93,7 @@ describe("a DM written instead of tapping", () => {
     w.clock.advance(2 * HOUR);
     await w.sendDm(FAN.id, "random question about your mic");
     expect(await links()).toEqual([]);
-    await w.sendDm(FAN.id, "I'm following");
+    await w.sendDm(FAN.id, "팔로우했어요");
     expect(await links()).toEqual(["reply instead of tap"]);
   });
 });
@@ -146,7 +146,7 @@ describe("the optional email ask", () => {
     await openNth(0);
     w.clock.advance(5_000);
     await openNth(1);
-    const asks = toFan().filter((m) => m.kind === "text" && m.text.includes("email"));
+    const asks = toFan().filter((m) => m.kind === "text" && m.text.includes("이메일"));
     expect(asks).toHaveLength(1);
     expect((await w.activity()).find((a) => a.reason === "email ask already waiting from another campaign")).toBeTruthy();
 
@@ -165,7 +165,7 @@ describe("the optional email ask", () => {
     await w.sendComment(w.comment("books", FAN, { media: OTHER_POST }));
     await w.tap(FAN.id, `${OPEN_PAYLOAD_PREFIX}${second}`);
     await openNth(1);
-    expect(toFan().filter((m) => m.kind === "text" && m.text.includes("email"))).toHaveLength(2);
+    expect(toFan().filter((m) => m.kind === "text" && m.text.includes("이메일"))).toHaveLength(2);
   });
 });
 

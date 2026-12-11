@@ -97,7 +97,7 @@ describe("the owner's own browser", () => {
     const path = await ownLink(await w.signIn());
     const res = await w.fetch(path, { headers: { "user-agent": INSTAGRAM_IN_APP } });
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("This browser is marked as yours");
+    expect(await res.text()).toContain("이 브라우저를 내 기기로 표시했어요");
     expect(res.headers.get("set-cookie")).toMatch(/^ownchats_own_device=[A-Za-z0-9_-]{32}; Path=\/go; HttpOnly; Secure; SameSite=Lax; Max-Age=34560000$/);
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
@@ -192,7 +192,7 @@ describe("link clicks", () => {
     await w.sendComment(w.comment("agents", FAN));
     const dm = w.meta.sent.find((s) => s.kind === "private_reply")!.message as { kind: "text"; text: string };
     const lines = dm.text.split("\n");
-    expect(lines[0]).toBe("Here you go:");
+    expect(lines[0]).toBe("여기 있어요:");
     expect(lines[1]).toMatch(GO_URL);
     expect(await w.realUrl(lines[1]!)).toBe("https://example.com/a");
   });
@@ -227,10 +227,10 @@ describe("link clicks", () => {
 
     // The dashboard funnel and the campaign page.
     const cookie = await w.signIn();
-    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("<b>2</b> clicked");
+    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("<b>2</b> 클릭");
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain('<tr><td>Clicked a link</td><td class="num">2 (100%)</td>');
-    expect(page).toContain("2 people clicked for the first time");
+    expect(page).toContain('<tr><td>링크 클릭</td><td class="num">2 (100%)</td>');
+    expect(page).toContain("처음 클릭한 사람 2명");
   });
 
   it("don't count Instagram's link preview, other previews and crawlers, HEAD requests, or a fetch with no user agent", async () => {

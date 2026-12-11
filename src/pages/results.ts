@@ -265,7 +265,7 @@ function refusedSection(campaign: Campaign, refused: RefusedSend[], tz: string):
             <input type="hidden" name="type" value="${r.type}"><input type="hidden" name="id" value="${r.id}"><input type="hidden" name="reply" value="1"><button>답장 복사</button></form>`;
       return html`<li class="u-row"><div class="u-t">
         <b>${r.username ? `@${r.username}` : "누군가"}${r.canSend ? html` <span class="u-fact">${windowLeft(r)}</span>` : ""}</b>
-        <p>${r.what}을 받지 못했어요.</p>
+        <p>아직 못 받음: ${r.what}.</p>
         <span class="u-st">${next}</span>
       </div><div class="u-btns">${canSend
         ? html`<form method="post" action="${base}/send" data-ask="${`${who}에게 ${r.what.replace(/ \(.*\)$/, "")}을 지금 보낼까요?`}" onsubmit="return confirm(this.dataset.ask)">

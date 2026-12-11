@@ -15,7 +15,7 @@ const setPermalink = (permalink: string | null) =>
     .run();
 
 const NEW_TAB = `target="_blank" rel="noopener noreferrer"`;
-const arrow = (href: string) => `<a href="${href}" ${NEW_TAB} title="View comment on Instagram" aria-label="View comment on Instagram">↗</a>`;
+const arrow = (href: string) => `<a href="${href}" ${NEW_TAB} title="인스타그램에서 댓글 보기" aria-label="인스타그램에서 댓글 보기">↗</a>`;
 
 /** One comment from `from` on a campaign, and the campaign's Every comment table under `show`. */
 async function everyComment(text: string, from: { id: string; username?: string }, show = "all") {
@@ -24,9 +24,9 @@ async function everyComment(text: string, from: { id: string; username?: string 
   await w.sendComment(c);
   const cookie = await w.signIn();
   const page = await (await w.fetch(`/dashboard/campaigns/${id}?show=${show}`, { headers: { cookie } })).text();
-  const start = page.indexOf(`<h2 id="comments">Every comment</h2>`);
+  const start = page.indexOf(`<h2 id="comments">모든 댓글</h2>`);
   expect(start).toBeGreaterThan(-1);
-  const table = page.slice(start, page.indexOf("Activity log for this campaign", start));
+  const table = page.slice(start, page.indexOf("이 캠페인의 활동 기록", start));
   return { c, table };
 }
 
@@ -34,10 +34,10 @@ describe("links in Every comment", () => {
   it("links an answered comment's writer and the comment, in a new tab, with no post link on the row", async () => {
     await setPermalink("https://www.instagram.com/reel/XyZ987/");
     const { c, table } = await everyComment("agents", FAN, "answered");
-    expect(table).toContain("answered");
+    expect(table).toContain("응답함");
     expect(table).toContain(`<a href="https://www.instagram.com/invented_fan/" ${NEW_TAB}>@invented_fan</a>`);
     expect(table).toContain(arrow(`https://www.instagram.com/p/XyZ987/c/${c.id}/`));
-    expect(table).not.toContain("View post");
+    expect(table).not.toContain("게시물 보기");
     expect(table).not.toContain("https://www.instagram.com/reel/XyZ987/\"");
   });
 
@@ -53,7 +53,7 @@ describe("links in Every comment", () => {
     expect(comment).toBeGreaterThan(-1);
     expect(at).toBeGreaterThan(comment);
     expect(table.indexOf(`<span class="pill skipped">`)).toBeGreaterThan(at);
-    expect(table).toContain("<th>Comment</th><th></th><th>What happened</th>");
+    expect(table).toContain("<th>댓글</th><th></th><th>결과</th>");
   });
 
   it("shows no profile link when the username is unknown, and still links the comment", async () => {

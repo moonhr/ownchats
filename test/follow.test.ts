@@ -38,8 +38,8 @@ describe("follow check", () => {
     expect(toFan()).toEqual([
       {
         kind: "buttons",
-        text: "Almost there, Invented Fan! Follow me first, then tap the button and I'll send it over.",
-        buttons: [{ type: "postback", title: "I'm following", payload: follow(id) }],
+        text: "Invented Fan님, 거의 다 됐어요! 먼저 팔로우하고 버튼을 누르면 보내드릴게요.",
+        buttons: [{ type: "postback", title: "팔로우했어요", payload: follow(id) }],
       },
     ]);
     expect(await conversation()).toMatchObject({ state: "awaiting_follow", follows: 0, follow_asked: 1 });
@@ -57,7 +57,7 @@ describe("follow check", () => {
     await w.sendComment(w.comment("agents", FAN));
     await w.tap(FAN.id, open(id));
     await w.tap(FAN.id, follow(id));
-    expect(toFan()[1]).toMatchObject({ kind: "buttons", text: expect.stringContaining("can't see your follow yet"), buttons: [{ payload: follow(id) }] });
+    expect(toFan()[1]).toMatchObject({ kind: "buttons", text: expect.stringContaining("아직 팔로우가 확인되지 않아요"), buttons: [{ payload: follow(id) }] });
     expect(await conversation()).toMatchObject({ state: "follow_reasked", follow_asked: 2 });
     await w.tap(FAN.id, follow(id));
     expect(toFan()).toHaveLength(3);
@@ -97,10 +97,10 @@ describe("follow check", () => {
     const id = await w.campaign({ followCheck: true, emailMode: "first" });
     await w.sendComment(w.comment("agents", FAN));
     await w.tap(FAN.id, open(id));
-    expect(toFan()[0]).toMatchObject({ text: expect.stringContaining("Follow me first") });
+    expect(toFan()[0]).toMatchObject({ text: expect.stringContaining("먼저 팔로우하고") });
     w.meta.followers.add(FAN.id);
     await w.tap(FAN.id, follow(id));
-    expect(toFan()[1]).toMatchObject({ kind: "text", text: expect.stringContaining("What's your email?") });
+    expect(toFan()[1]).toMatchObject({ kind: "text", text: expect.stringContaining("이메일 주소를 알려 주세요!") });
     await w.sendDm(FAN.id, "invented.fan@example.com");
     expect(toFan()[2]).toMatchObject({ kind: "buttons", buttons: [{ type: "web_url" }] });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first()).toEqual({ n: 1 });
@@ -122,7 +122,7 @@ describe("follow check", () => {
     expect(w.meta.sentTo(FAN2.id)[0]!.message).toMatchObject({ buttons: [{ type: "web_url" }] });
 
     await w.sendDm(FAN.id, "agents");
-    expect(toFan()[0]).toMatchObject({ text: expect.stringContaining("Follow me first"), buttons: [{ payload: follow(id) }] });
+    expect(toFan()[0]).toMatchObject({ text: expect.stringContaining("먼저 팔로우하고"), buttons: [{ payload: follow(id) }] });
     expect(await conversation()).toMatchObject({ state: "awaiting_follow", follows: 0, follow_asked: 1 });
     expect(w.meta.sent.filter((s) => s.kind === "private_reply")).toHaveLength(0);
   });
@@ -152,7 +152,7 @@ describe("follow check in the form", () => {
   it("needs the opening button, and saves its texts", async () => {
     const cookie = await w.signIn();
     const noButton = await w.fetch("/dashboard/campaigns/new", form(cookie, { ...base, follow_check: "on", follow_prompt: "Follow me", follow_reask: "Again", follow_button: "Done" }));
-    expect(await noButton.text()).toContain("The follow check needs the first DM&#39;s button");
+    expect(await noButton.text()).toContain("팔로우 확인에는 첫 DM 버튼이 필요해요");
     const ok = await w.fetch(
       "/dashboard/campaigns/new",
       form(cookie, { ...base, opening_text: "Tap", opening_button: "Send it", follow_check: "on", follow_prompt: "Follow me, {name}", follow_reask: "Not yet", follow_button: "Done" }),
@@ -171,14 +171,14 @@ describe("follow check in the form", () => {
     const page = await (await w.fetch("/dashboard/campaigns/new", { headers: { cookie } })).text();
     expect(page).toContain('name="follow_check"');
     expect(page).not.toMatch(/name="follow_check" checked/);
-    expect(page).toContain("Follow me first, then tap the button");
+    expect(page).toContain("먼저 팔로우하고 버튼을 누르면");
   });
 
   it("warns beside the option that Meta's spam policy doesn't allow it", async () => {
     const cookie = await w.signIn();
     for (const path of ["/dashboard/campaigns/new", "/dashboard/campaigns/new?flow=email"]) {
       const page = await (await w.fetch(path, { headers: { cookie } })).text();
-      expect(page).toContain("Not recommended.");
+      expect(page).toContain("권장하지 않아요.");
       expect(page).toContain("https://transparency.meta.com/policies/community-standards/spam/");
       expect(page).not.toMatch(/name="follow_check" checked/);
     }

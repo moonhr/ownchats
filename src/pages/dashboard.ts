@@ -243,11 +243,11 @@ function refusalLine(h: RefusalHealth): Html | string {
     const detail = `최근 24시간 동안 ${plural(h.attempts, "DM attempt")} 거부됨${why}${fates.length ? `: ${fates.join(", ")}` : ""}.`;
     const open = p.waiting + p.unreached;
     const what = !p.people
-      ? `최근 24시간 동안 인스타그램이 ${plural(h.attempts, "DM attempt")}를 거부함`
+      ? `최근 24시간 동안 인스타그램이 ${plural(h.attempts, "DM attempt")}을 거부함`
       : `최근 24시간 인스타그램 한도: ${plural(p.people, "person", "people")} 영향, ${open ? [p.waiting ? `${p.waiting}명 아직 기다리는 중` : "", p.unreached ? `${p.unreached}명 닿지 못함` : ""].filter(Boolean).join(", ") : "모두 답변됨"}`;
     lines.push(html`<a href="/dashboard/activity?show=failed" title="${detail}">${what}</a>`);
   }
-  if (h.other) lines.push(html`<a href="/dashboard/activity?show=failed">최근 24시간 동안 ${plural(h.other, "other failure")}</a>`);
+  if (h.other) lines.push(html`최근 24시간 동안 <a href="/dashboard/activity?show=failed">${plural(h.other, "other failure")}</a>`);
   return lines.length ? html`<p class="muted small status-note">${lines.map((x, i) => (i ? html`. ${x}` : x))}.</p>` : "";
 }
 
