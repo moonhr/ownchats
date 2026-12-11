@@ -174,8 +174,8 @@ export async function followLink(ctx: Ctx, request: Request, id: string): Promis
 
 function linkGone(): Response {
   const res = page(
-    "Link not found",
-    html`<h1>This link doesn't work anymore</h1><p>Ask the account that sent it to send it again.</p>`,
+    "링크를 찾을 수 없어요",
+    html`<h1>더 이상 작동하지 않는 링크예요</h1><p>링크를 보낸 계정에 다시 보내 달라고 요청해 주세요.</p>`,
   );
   return new Response(res.body, { status: 404, headers: res.headers });
 }

@@ -509,17 +509,17 @@ export async function health(ctx: Ctx): Promise<{ ok: boolean; checked_at: strin
 
 /** Each problem's name in Settings' list of open alerts. */
 export const ALERT_NAME: Record<AlertKey, string> = {
-  blocked: "Meta blocking your app",
-  comments: "Comments not arriving from Meta",
-  poll: "The check for missed comments not running",
-  taps: "No taps arriving from Meta",
-  subscription: "Webhook subscription missing a field",
-  webhook: "Meta's webhooks refused",
-  token: "Instagram token or connection",
-  waiting: "People waiting on a refused DM",
-  gave_up: "People waiting for you to send their DM",
-  untaken: "A post with no campaign",
-  failures: "A burst of DM failures",
+  blocked: "Meta가 앱을 차단함",
+  comments: "Meta에서 댓글이 들어오지 않음",
+  poll: "놓친 댓글 확인이 실행되지 않음",
+  taps: "Meta에서 버튼 누름이 들어오지 않음",
+  subscription: "웹훅 구독 필드 누락",
+  webhook: "Meta 웹훅 거부됨",
+  token: "인스타그램 토큰 또는 연결",
+  waiting: "거부된 DM을 기다리는 사람",
+  gave_up: "직접 DM을 보내 줘야 하는 사람",
+  untaken: "캠페인 없는 게시물",
+  failures: "DM 실패 급증",
 };
 
 /** "Send a test alert": a message marked as a test, sent like a real one, outside the daily cap and the alert state. */

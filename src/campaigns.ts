@@ -174,29 +174,29 @@ export async function getCampaign(db: D1Database, id: number): Promise<Campaign 
 /** Wording a new campaign starts with, so it works without editing. */
 export const DEFAULTS = {
   publicReplies: [
-    "Sent! Check your DMs, it may be under message requests.",
-    "Just sent it to your DMs. Look in message requests if you don't see it.",
-    "Done, check your DMs (or your message requests).",
+    "보내드렸어요! DM 확인해 주세요. 메시지 요청함에 있을 수도 있어요 💌",
+    "방금 DM으로 보냈어요. 안 보이면 메시지 요청함을 확인해 주세요!",
+    "전송 완료! DM(또는 메시지 요청함)을 확인해 주세요 🙌",
   ],
-  openingText: "Hey {name}! Thanks for your comment. Tap the button and I'll send it over.",
-  openingButton: "Send me the link",
-  emailReask: "Hmm, that doesn't look like an email address. Could you type it again? (Or reply anything and I'll just send the link.)",
-  emailThanks: "Thanks! Here it is:",
+  openingText: "{name}님 안녕하세요! 댓글 고마워요. 아래 버튼을 누르면 바로 보내드릴게요.",
+  openingButton: "링크 받기",
+  emailReask: "음, 이메일 주소가 아닌 것 같아요. 다시 입력해 주실래요? (아무 말이나 보내 주시면 그냥 링크를 보내드릴게요.)",
+  emailThanks: "고마워요! 여기 있어요:",
   // The email questions say what people will get and that they can unsubscribe. They
   // don't name the sender: the DM comes from the sender's own account.
-  emailPrompt: "What's your email? I'll send you the link here, and my next ones as they come out. Unsubscribe anytime.",
-  optionalPrompt: "Want more like this? Reply with your email and I'll send you my next ones as they come out. Unsubscribe anytime.",
-  optionalThanks: "Thanks, you're on the list!",
-  optionalThanksButton: "Privacy",
-  linkText: "Here you go:",
-  linkLabel: "Open",
-  followPrompt: "Almost there, {name}! Follow me first, then tap the button and I'll send it over.",
-  followReask: "I can't see your follow yet. It can take a moment to show up. Follow me, then tap the button again.",
-  followButton: "I'm following",
+  emailPrompt: "이메일 주소를 알려 주세요! 링크는 여기로 보내드리고, 새 소식이 나오면 이메일로도 보내드릴게요. 언제든 수신 거부할 수 있어요.",
+  optionalPrompt: "이런 소식 더 받고 싶으세요? 이메일 주소를 답장으로 보내 주시면 새 소식이 나올 때마다 보내드릴게요. 언제든 수신 거부할 수 있어요.",
+  optionalThanks: "고마워요, 등록됐어요!",
+  optionalThanksButton: "개인정보 처리방침",
+  linkText: "여기 있어요:",
+  linkLabel: "열기",
+  followPrompt: "{name}님, 거의 다 됐어요! 먼저 팔로우하고 버튼을 누르면 보내드릴게요.",
+  followReask: "아직 팔로우가 확인되지 않아요. 반영까지 조금 걸릴 수 있어요. 팔로우하고 버튼을 다시 눌러 주세요.",
+  followButton: "팔로우했어요",
   // For someone who already gave their email on an earlier campaign: offered in place of the email ask.
-  knownEmailOffer: "Want this one in your inbox too? I'll send it to the email you gave me before.",
-  knownEmailButton: "Email it to me",
-  knownEmailThanks: "Done. Check your inbox.",
+  knownEmailOffer: "이것도 이메일로 받아 보실래요? 전에 알려 주신 이메일로 보내드릴게요.",
+  knownEmailButton: "이메일로 받기",
+  knownEmailThanks: "보냈어요. 메일함을 확인해 주세요.",
 };
 
 /**
@@ -308,67 +308,67 @@ export function campaignFromForm(form: FormData, now: number): { input: Campaign
 export function validateCampaign(c: CampaignInput): string[] {
   const errors: string[] = [];
   const longest = (...texts: string[]) => Math.max(...texts.map((t) => fill(t, {}).length));
-  if (!c.name) errors.push("Give the campaign a name.");
-  if (!c.anyComment && c.keywords.length === 0) errors.push("Add at least one keyword, or turn on \"any comment\".");
-  if (c.anyComment && onAllPosts(c)) errors.push("\"Any comment\" needs one chosen post, not all posts.");
+  if (!c.name) errors.push("캠페인 이름을 입력하세요.");
+  if (!c.anyComment && c.keywords.length === 0) errors.push("키워드를 하나 이상 넣거나 \"모든 댓글\"을 켜세요.");
+  if (c.anyComment && onAllPosts(c)) errors.push("\"모든 댓글\"은 모든 게시물이 아니라 게시물 하나를 골라야 해요.");
 
-  if (c.links.length === 0) errors.push("Add the link to send.");
+  if (c.links.length === 0) errors.push("보낼 링크를 넣으세요.");
   for (const l of c.links) {
     try {
       const u = new URL(l.url);
       if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error();
     } catch {
-      errors.push(`"${l.url}" is not a full web address. Links start with https://`);
+      errors.push(`"${l.url}"은 올바른 주소가 아니에요. 링크는 https://로 시작해야 해요`);
     }
-    if (l.label.length > MAX_BUTTON) errors.push(`Button labels must be ${MAX_BUTTON} characters or fewer ("${l.label}").`);
+    if (l.label.length > MAX_BUTTON) errors.push(`버튼 문구는 ${MAX_BUTTON}자 이하여야 해요 ("${l.label}").`);
   }
   const buttons = usesButtons(c.links);
-  if (c.links.some((l) => l.label) && !buttons) errors.push("Give every link a button label, or none of them (then the links go in the text).");
-  if (buttons && !c.linkText) errors.push("Write the message that goes with the link buttons.");
+  if (c.links.some((l) => l.label) && !buttons) errors.push("모든 링크에 버튼 문구를 넣거나, 모두 비우세요 (비우면 링크가 메시지 안에 들어가요).");
+  if (buttons && !c.linkText) errors.push("링크 버튼과 함께 보낼 메시지를 쓰세요.");
   const linkLimit = buttons ? MAX_TEMPLATE_TEXT : MAX_TEXT - c.links.reduce((n, l) => n + Math.max(l.url.length, TRACKED_URL_ROOM) + 1, 0);
   const withAsk = linkBody(c, c.linkText, c.emailMode === "optional" ? c.optionalPrompt : "");
   if (longest(withAsk, c.emailMode === "first" ? linkBody(c, c.emailThanks) : "") > linkLimit) {
-    const parts = [titleLine(c) && "the guide's title", c.emailMode === "optional" && "the email line"].filter(Boolean).join(" and ");
-    errors.push(`The message with the link must be ${linkLimit} characters or fewer${parts ? `, including ${parts}` : ""}.`);
+    const parts = [titleLine(c) && "링크 제목", c.emailMode === "optional" && "이메일 요청 문구"].filter(Boolean).join("와 ");
+    errors.push(`링크 메시지는 ${parts ? `${parts} 포함 ` : ""}${linkLimit}자 이하여야 해요.`);
   }
 
   if (c.openingButton) {
-    if (!c.openingText) errors.push("Write the opening message that goes with the button.");
-    if (longest(c.openingText) > MAX_TEMPLATE_TEXT) errors.push(`The opening message must be ${MAX_TEMPLATE_TEXT} characters or fewer.`);
-    if (c.openingButton.length > MAX_BUTTON) errors.push(`The opening button label must be ${MAX_BUTTON} characters or fewer.`);
+    if (!c.openingText) errors.push("버튼과 함께 보낼 첫 메시지를 쓰세요.");
+    if (longest(c.openingText) > MAX_TEMPLATE_TEXT) errors.push(`첫 메시지는 ${MAX_TEMPLATE_TEXT}자 이하여야 해요.`);
+    if (c.openingButton.length > MAX_BUTTON) errors.push(`첫 DM 버튼 문구는 ${MAX_BUTTON}자 이하여야 해요.`);
   }
   if (c.emailMode === "first") {
-    if (!c.emailPrompt) errors.push("Write the email question, and say what people will receive.");
-    if (!c.emailReask) errors.push("Write the reply for when the answer is not an email.");
-    if (longest(c.emailPrompt, c.emailReask) > MAX_TEXT) errors.push(`Email messages must be ${MAX_TEXT} characters or fewer.`);
+    if (!c.emailPrompt) errors.push("이메일 질문을 쓰고, 무엇을 받게 되는지 적어 주세요.");
+    if (!c.emailReask) errors.push("답이 이메일이 아닐 때 보낼 답장을 쓰세요.");
+    if (longest(c.emailPrompt, c.emailReask) > MAX_TEXT) errors.push(`이메일 메시지는 ${MAX_TEXT}자 이하여야 해요.`);
   }
   if (c.emailMode === "optional") {
-    if (!c.optionalPrompt) errors.push("Write the optional email line, and say what people will receive.");
+    if (!c.optionalPrompt) errors.push("선택 이메일 요청 문구를 쓰고, 무엇을 받게 되는지 적어 주세요.");
     const thanksLimit = c.optionalThanksButton ? MAX_TEMPLATE_TEXT : MAX_TEXT;
-    if (longest(c.optionalPrompt) > MAX_TEXT) errors.push(`The email ask must be ${MAX_TEXT} characters or fewer.`);
-    if (longest(c.optionalThanks) > thanksLimit) errors.push(`The thank-you must be ${thanksLimit} characters or fewer.`);
-    if (c.optionalThanksButton.length > MAX_BUTTON) errors.push(`The thank-you's button label must be ${MAX_BUTTON} characters or fewer.`);
+    if (longest(c.optionalPrompt) > MAX_TEXT) errors.push(`이메일 요청 문구는 ${MAX_TEXT}자 이하여야 해요.`);
+    if (longest(c.optionalThanks) > thanksLimit) errors.push(`감사 메시지는 ${thanksLimit}자 이하여야 해요.`);
+    if (c.optionalThanksButton.length > MAX_BUTTON) errors.push(`감사 메시지 버튼 문구는 ${MAX_BUTTON}자 이하여야 해요.`);
   }
   if (c.followCheck) {
     if (!c.openingButton) {
-      errors.push("The follow check needs the first DM's button: Meta only says whether someone follows you after they tap or write.");
+      errors.push("팔로우 확인에는 첫 DM 버튼이 필요해요. Meta는 상대가 버튼을 누르거나 메시지를 보낸 뒤에만 팔로우 여부를 알려 줘요.");
     }
-    if (!c.followPrompt || !c.followReask) errors.push("Write both follow messages: the ask, and the one for a tap without a follow.");
-    if (longest(c.followPrompt, c.followReask) > MAX_TEMPLATE_TEXT) errors.push(`Follow messages must be ${MAX_TEMPLATE_TEXT} characters or fewer.`);
-    if (!c.followButton) errors.push("Give the follow button a label.");
-    if (c.followButton.length > MAX_BUTTON) errors.push(`The follow button label must be ${MAX_BUTTON} characters or fewer.`);
+    if (!c.followPrompt || !c.followReask) errors.push("팔로우 메시지 두 개(요청, 눌렀지만 팔로우 안 했을 때)를 모두 쓰세요.");
+    if (longest(c.followPrompt, c.followReask) > MAX_TEMPLATE_TEXT) errors.push(`팔로우 메시지는 ${MAX_TEMPLATE_TEXT}자 이하여야 해요.`);
+    if (!c.followButton) errors.push("팔로우 버튼 문구를 넣으세요.");
+    if (c.followButton.length > MAX_BUTTON) errors.push(`팔로우 버튼 문구는 ${MAX_BUTTON}자 이하여야 해요.`);
   }
-  if (c.publicReplies.some((r) => r.length > 300)) errors.push("Keep each public reply under 300 characters.");
-  if (c.emailTag.length > MAX_EMAIL_TAG) errors.push(`Keep the email tag under ${MAX_EMAIL_TAG} characters.`);
-  if (c.videoId.length > MAX_VIDEO_ID) errors.push(`Keep the video id under ${MAX_VIDEO_ID} characters.`);
-  else if (c.videoId && !VIDEO_ID.test(c.videoId)) errors.push(`The video id can use letters, digits, dots, dashes and underscores, like SF-14 ("${c.videoId}").`);
+  if (c.publicReplies.some((r) => r.length > 300)) errors.push("공개 답글은 각각 300자 미만이어야 해요.");
+  if (c.emailTag.length > MAX_EMAIL_TAG) errors.push(`이메일 태그는 ${MAX_EMAIL_TAG}자 미만이어야 해요.`);
+  if (c.videoId.length > MAX_VIDEO_ID) errors.push(`영상 ID는 ${MAX_VIDEO_ID}자 미만이어야 해요.`);
+  else if (c.videoId && !VIDEO_ID.test(c.videoId)) errors.push(`영상 ID에는 영문, 숫자, 점, 하이픈, 밑줄만 쓸 수 있어요. 예: SF-14 ("${c.videoId}").`);
   if (c.trialOf) {
-    if (c.trialOf.length > MAX_VIDEO_ID) errors.push(`Keep the original's video id under ${MAX_VIDEO_ID} characters.`);
-    else if (!VIDEO_ID.test(c.trialOf)) errors.push(`The original's video id can use letters, digits, dots, dashes and underscores, like SF-9 ("${c.trialOf}").`);
-    else if (c.trialOf.toLowerCase() === c.videoId.toLowerCase()) errors.push("A video can't be a trial of itself.");
-    if (!c.trial) errors.push("Only a Trial Reel can be a trial of another video: tick \"Trial Reel\", or clear \"Trial of\".");
+    if (c.trialOf.length > MAX_VIDEO_ID) errors.push(`원본 영상 ID는 ${MAX_VIDEO_ID}자 미만이어야 해요.`);
+    else if (!VIDEO_ID.test(c.trialOf)) errors.push(`원본 영상 ID에는 영문, 숫자, 점, 하이픈, 밑줄만 쓸 수 있어요. 예: SF-9 ("${c.trialOf}").`);
+    else if (c.trialOf.toLowerCase() === c.videoId.toLowerCase()) errors.push("영상이 자기 자신의 체험판일 수는 없어요.");
+    if (!c.trial) errors.push("체험판 릴스만 다른 영상의 체험판이 될 수 있어요. \"체험판 릴스\"를 체크하거나 \"원본 영상\"을 비우세요.");
   }
-  if (c.linkTitle.length > MAX_LINK_TITLE) errors.push(`Keep the link's title under ${MAX_LINK_TITLE} characters.`);
+  if (c.linkTitle.length > MAX_LINK_TITLE) errors.push(`링크 제목은 ${MAX_LINK_TITLE}자 미만이어야 해요.`);
   return errors;
 }
 

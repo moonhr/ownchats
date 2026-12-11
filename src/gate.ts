@@ -22,11 +22,11 @@ export interface GateAsk {
 
 /** The asks, in order. The last repeats on every later tap that still shows no follow. */
 export const GATE_DEFAULTS: GateAsk[] = [
-  { text: "Almost there, {name}! I send this one to followers. Follow me, then tap below and it's yours.", button: "I'm following" },
-  { text: "I can't see your follow yet. Instagram can take a few seconds, so give it a moment and tap again.", button: "Check again" },
-  { text: "Still not showing 🤔 Tap my name at the top of this chat, hit Follow, then come back here.", button: "OK, done now" },
-  { text: "Your guide is ready and waiting. The Follow button is the only thing between you two 😄", button: "Followed for real" },
-  { text: "I'm still not seeing it. Once Instagram says you follow, one tap here sends your guide.", button: "Check again" },
+  { text: "{name}님, 거의 다 됐어요! 이건 팔로워분들께 보내드리고 있어요. 팔로우하고 아래 버튼을 눌러 주세요.", button: "팔로우했어요" },
+  { text: "아직 팔로우가 확인되지 않아요. 인스타그램 반영에 몇 초 걸릴 수 있으니 잠시 후 다시 눌러 주세요.", button: "다시 확인" },
+  { text: "아직 안 보여요 🤔 채팅 위쪽 내 이름을 눌러 팔로우한 뒤 여기로 돌아와 주세요.", button: "이제 했어요" },
+  { text: "자료가 준비되어 기다리고 있어요. 팔로우 버튼 하나만 누르면 돼요 😄", button: "진짜 팔로우했어요" },
+  { text: "아직 확인되지 않아요. 인스타그램에 팔로우가 반영되면 여기를 한 번 눌러 주세요.", button: "다시 확인" },
 ];
 
 export const GATE_LIMITS = { text: 640, button: 20 };
