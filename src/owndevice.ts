@@ -45,25 +45,25 @@ export async function ownDeviceRoute(ctx: Ctx, request: Request, token: string):
   const current = ctx.settings.own_device_token;
   if (!current || !safeEqual(token, current)) {
     return answer(
-      "Link not found",
-      html`<h1>This link doesn't work anymore</h1><p>Copy the current one from Settings, Your own devices.</p>`,
+      "링크를 찾을 수 없어요",
+      html`<h1>더 이상 작동하지 않는 링크예요</h1><p>설정 → 내 기기에서 현재 링크를 복사하세요.</p>`,
       404,
     );
   }
   if (request.method === "POST") {
     return answer(
-      "Mark removed",
-      html`<h1>Mark removed</h1><p>Links you open in this browser count again.</p><p><a href="/go/mine/${current}">Mark it again</a></p>`,
+      "표시 해제됨",
+      html`<h1>표시를 해제했어요</h1><p>이 브라우저에서 여는 링크가 다시 집계돼요.</p><p><a href="/go/mine/${current}">다시 표시하기</a></p>`,
       200,
       cookie("", 0),
     );
   }
   return answer(
-    "Marked as yours",
-    html`<h1>This browser is marked as yours</h1>
-      <p>Campaign links you open here still lead to the real page. They don't count as a click and send nobody an email ask.</p>
-      <p class="hint">The mark covers this browser only. Opening a campaign link renews it. Clearing the browser's data removes it: open this link again.</p>
-      <form method="post" action="/go/mine/${current}"><p><button class="secondary">Remove the mark</button></p></form>`,
+    "내 기기로 표시됨",
+    html`<h1>이 브라우저를 내 기기로 표시했어요</h1>
+      <p>여기서 여는 캠페인 링크도 실제 페이지로 가지만, 클릭으로 집계되지 않고 이메일 요청도 보내지 않아요.</p>
+      <p class="hint">이 브라우저에만 적용돼요. 캠페인 링크를 열면 갱신되고, 브라우저 데이터를 지우면 사라지니 그때는 이 링크를 다시 여세요.</p>
+      <form method="post" action="/go/mine/${current}"><p><button class="secondary">표시 해제</button></p></form>`,
     200,
     ownDeviceCookie(current),
   );

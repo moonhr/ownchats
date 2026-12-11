@@ -45,9 +45,9 @@ describe("Hide all from one account under To check", () => {
     expect(await listed(other)).toEqual([there.id]);
 
     const before = await page(cookie, `/dashboard/campaigns/${id}`);
-    expect(before.split("Hide all from @invented_fan</button>")).toHaveLength(4);
-    expect(before).not.toContain("Hide all from @another_invented_fan");
-    expect(before).toContain("Hide all 4 comments from @invented_fan on Instagram, 1 of them under other campaigns? They are hidden for everyone but their writer");
+    expect(before.split("@invented_fan 댓글 모두 숨기기</button>")).toHaveLength(4);
+    expect(before).not.toContain("@another_invented_fan 댓글 모두 숨기기");
+    expect(before).toContain("@invented_fan의 댓글 4개를 인스타그램에서 모두 숨길까요? (그중 1개는 다른 캠페인) 작성자 본인 외에는 아무도 못 보고");
 
     const res = await post(cookie, `/dashboard/campaigns/${id}/hide-all`, { from_id: SPAMMER.id });
     expect(res.status).toBe(303);
@@ -67,8 +67,8 @@ describe("Hide all from one account under To check", () => {
     ]);
 
     const after = await page(cookie, location);
-    expect(after).toContain("Hidden on Instagram: 4 comments from @invented_fan. Nothing was sent, and @invented_fan isn&#39;t told.");
-    expect(after.split("Undo</button>")).toHaveLength(5);
+    expect(after).toContain("인스타그램에서 숨김: @invented_fan의 댓글 4개. 아무것도 보내지 않았고 @invented_fan에게 알림도 가지 않아요.");
+    expect(after.split("되돌리기</button>")).toHaveLength(5);
     expect(after).toContain(`action="/dashboard/campaigns/${other}/unhide"`);
 
     // Each comment's own Undo still works after a bulk hide.
@@ -76,10 +76,10 @@ describe("Hide all from one account under To check", () => {
     expect(undo.headers.get("location")).toBe(`/dashboard/campaigns/${id}?shown=1#to-check`);
     expect(w.meta.hidden.has(ids[1]!)).toBe(false);
     expect(await listed(id)).toContain(ids[1]);
-    expect((await page(cookie, location)).split("Undo</button>")).toHaveLength(4);
+    expect((await page(cookie, location)).split("되돌리기</button>")).toHaveLength(4);
     // Hidden again, it still gets one Undo, not one per hide.
     await post(cookie, `/dashboard/campaigns/${id}/hide`, { comment_id: ids[1]! });
-    expect((await page(cookie, location)).split("Undo</button>")).toHaveLength(5);
+    expect((await page(cookie, location)).split("되돌리기</button>")).toHaveLength(5);
   });
 
   it("keeps D1 to a fixed number of queries however many comments it hides", async () => {
@@ -118,8 +118,8 @@ describe("Hide all from one account under To check", () => {
     expect(await failuresSince(await w.ctx(), 0)).toBe(0);
 
     const after = await page(cookie, location);
-    expect(after).toContain("Hidden on Instagram: 2 comments from @invented_fan.");
-    expect(after).toContain("Meta refused 1: Instagram can&#39;t find the comment any more, probably deleted, and Ignore takes it off the list. It stays under To check");
+    expect(after).toContain("인스타그램에서 숨김: @invented_fan의 댓글 2개.");
+    expect(after).toContain("Meta가 1개를 거부했어요: 인스타그램에서 댓글을 더 찾을 수 없어요(아마 삭제됨). 무시를 누르면 목록에서 빠져요. 확인 목록에 남아 있고");
     expect(after).not.toContain("Stopped");
   });
 
@@ -141,9 +141,9 @@ describe("Hide all from one account under To check", () => {
     expect(w.meta.hidden.has(ids[0]!)).toBe(true);
     for (const c of ids.slice(1)) expect(await reason(c)).toBe("no matching campaign");
     const after = await page(cookie, location);
-    expect(after).toContain("Hidden on Instagram: 1 comment from @invented_fan.");
-    expect(after).toContain("Meta refused 1: Meta&#39;s rate limit or an outage.");
-    expect(after).toContain("Stopped there rather than ask Meta again: 2 comments not tried yet. Try again in a few minutes.");
+    expect(after).toContain("인스타그램에서 숨김: @invented_fan의 댓글 1개.");
+    expect(after).toContain("Meta가 1개를 거부했어요: Meta 호출 한도 또는 장애.");
+    expect(after).toContain("Meta에 다시 요청하지 않고 멈췄어요. 아직 시도 안 한 댓글 2개. 몇 분 뒤 다시 시도하세요.");
 
     // Pressed again once Meta answers, it hides the rest.
     const again = await post(cookie, `/dashboard/campaigns/${id}/hide-all`, { from_id: SPAMMER.id });
@@ -157,7 +157,7 @@ describe("Hide all from one account under To check", () => {
     await w.sendComment(w.comment("Did the agents list hold up for you after a week of using it?", FAN2));
     const cookie = await w.signIn();
     const html = await page(cookie, `/dashboard/campaigns/${id}`);
-    expect(html).toContain("Hide</button>");
+    expect(html).toContain("숨기기</button>");
     expect(html).not.toContain("/hide-all");
     const res = await post(cookie, `/dashboard/campaigns/${id}/hide-all`, { from_id: "900000000000999" });
     expect(res.headers.get("location")).toBe(`/dashboard/campaigns/${id}?problem=gone#to-check`);

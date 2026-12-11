@@ -97,11 +97,11 @@ describe("answering a missed comment", () => {
     expect(privateReplies()).toHaveLength(0);
     const cookie = await w.signIn();
 
-    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("1 comment to check");
+    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("확인할 댓글 1개");
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("To check<span> · 1</span>");
-    expect(page).toContain("Close to AGENTS");
-    expect(page).toContain('Add "AGNETS" and answer');
+    expect(page).toContain("확인 필요<span> · 1</span>");
+    expect(page).toContain("AGENTS와 비슷해요");
+    expect(page).toContain('"AGNETS" 추가하고 응답');
     expect(page).not.toContain("—");
 
     const res = await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id, spelling: "AGNETS" });
@@ -113,7 +113,7 @@ describe("answering a missed comment", () => {
     expect(await env.DB.prepare("SELECT keywords FROM campaigns WHERE id = ?").bind(id).first()).toEqual({ keywords: '["AGENTS","AGENT","AGNETS"]' });
 
     const after = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
-    expect(after).toContain(`Answered: the DM went to @${FAN.username}`);
+    expect(after).toContain(`응답했어요. @${FAN.username}에게 DM을 보냈고`);
     expect(after).not.toContain("To check<span>");
 
     // A second click, or the same form sent again, sends nothing.
@@ -130,7 +130,7 @@ describe("answering a missed comment", () => {
     const cookie = await w.signIn();
     const res = await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id });
     expect(await status(c.id)).toMatchObject({ status: "queued", campaign_id: id });
-    expect(await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text()).toContain("On its way");
+    expect(await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text()).toContain("보내는 중");
     // Code 4 pauses the app for 10 minutes; the retry goes once the pause is over.
     w.clock.advance(13 * MINUTE);
     await w.cron();
@@ -153,7 +153,7 @@ describe("answering a missed comment", () => {
     w.meta.failNext("sendPrivateReply", new MetaError("(#100) The requested user cannot be found.", 400, 100, 2534014));
     const calls = w.meta.calls.length;
     const first = await answer(gone);
-    expect(first).toContain(`The DM to @${FAN.username} did not go out: Meta can&#39;t find this person to message`);
+    expect(first).toContain(`@${FAN.username}에게 DM이 나가지 않았어요: Meta can&#39;t find this person to message`);
     expect(first).not.toContain("—");
     // Not a refused button, so it is not sent again as text.
     expect(w.meta.calls.slice(calls).filter((m) => m === "sendPrivateReply")).toHaveLength(1);
@@ -163,7 +163,7 @@ describe("answering a missed comment", () => {
     await w.sendComment(odd);
     w.meta.failNext("sendPrivateReply", new MetaError("An invented refusal", 400, 999));
     const second = await answer(odd);
-    expect(second).toContain("Meta said &quot;An invented refusal (HTTP 400, code 999)&quot;. Nothing was sent.");
+    expect(second).toContain("Meta 메시지: &quot;An invented refusal (HTTP 400, code 999)&quot;. 아무것도 보내지 않았어요.");
     expect(second).not.toContain("did not go out: Meta refused");
     expect(privateReplies()).toHaveLength(0);
   });
@@ -176,7 +176,7 @@ describe("answering a missed comment", () => {
     expect(await status(c.id)).toMatchObject({ status: "skipped", reason: "written before the campaign started" });
     expect(privateReplies()).toHaveLength(0);
     const cookie = await w.signIn();
-    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain("Written before the campaign started.");
+    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain("캠페인 시작 전에 달린 댓글이에요.");
     await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id });
     expect(privateReplies().map((s) => s.to)).toEqual([c.id]);
   });
@@ -187,14 +187,14 @@ describe("answering a missed comment", () => {
     await w.sendComment(c);
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("The campaign is off. Switch it on to answer these.");
+    expect(page).toContain("캠페인이 꺼져 있어요. 응답하려면 켜세요.");
     expect(page).not.toContain(">Answer</button>");
     const refused = await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id });
     expect(refused.headers.get("location")).toContain("problem=off");
     expect(privateReplies()).toHaveLength(0);
 
     await env.DB.prepare("UPDATE campaigns SET active = 1 WHERE id = ?").bind(id).run();
-    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain("Has the keyword now");
+    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain("지금은 키워드가 맞아요");
     await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: c.id });
     expect(privateReplies().map((s) => s.to)).toEqual([c.id]);
   });
@@ -213,7 +213,7 @@ describe("answering a missed comment", () => {
     const cookie = await w.signIn();
 
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("To check<span> · 1</span>"); // only the six-day-old one, for now
+    expect(page).toContain("확인 필요<span> · 1</span>"); // only the six-day-old one, for now
     w.clock.advance(1.5 * DAY);
     expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).not.toContain("To check<span>");
 
@@ -241,7 +241,7 @@ describe("answering a missed comment", () => {
     const missed = await missedComments(await w.ctx(), await listCampaigns(env.DB, true));
     expect(missed.get(id)?.map((m) => [m.id, m.why, m.spelling])).toEqual([[long.id, "long", null]]);
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie: await w.signIn() } })).text();
-    expect(page).toContain("Has the keyword in a longer comment");
+    expect(page).toContain("긴 댓글 안에 키워드가 있어서");
   });
 
   it("marks a skipped comment answered by hand, sends nothing, and counts the person once", async () => {
@@ -250,7 +250,7 @@ describe("answering a missed comment", () => {
     await w.sendComment(long);
     await w.sendComment(w.comment("could you send me the agnets list", FAN2));
     const cookie = await w.signIn();
-    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain("Already answered by hand");
+    expect(await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text()).toContain("이미 직접 답함");
 
     const res = await post(cookie, `/dashboard/campaigns/${id}/by-hand`, { type: "missed", id: long.id });
     expect(res.status).toBe(303);
@@ -259,13 +259,13 @@ describe("answering a missed comment", () => {
     expect(await status(long.id)).toMatchObject({ status: "done", campaign_id: id, reason: "answered by hand" });
 
     const after = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
-    expect(after).toContain("Marked as answered by hand. Nothing was sent.");
-    expect(after).toContain("To check<span> · 1</span>");
+    expect(after).toContain("직접 답함으로 표시했어요. 아무것도 보내지 않았어요.");
+    expect(after).toContain("확인 필요<span> · 1</span>");
     const missed = await missedComments(await w.ctx(), await listCampaigns(env.DB, true));
     expect(missed.get(id)?.map((m) => m.id)).not.toContain(long.id);
-    expect(after).toContain("by you, in Instagram");
+    expect(after).toContain("인스타그램에서 직접");
     expect(after).not.toContain("link sent");
-    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("1 comment to check");
+    expect(await (await w.fetch("/dashboard", { headers: { cookie } })).text()).toContain("확인할 댓글 1개");
 
     // Once marked, Answer can't send a DM, marking again changes nothing, and a later keyword comment gets no second DM.
     expect((await post(cookie, `/dashboard/campaigns/${id}/answer`, { comment_id: long.id })).headers.get("location")).toContain("problem=gone");
@@ -282,8 +282,8 @@ describe("answering a missed comment", () => {
     await w.sendComment(w.comment("Did the agents list hold up for you after a week of using it?", FAN2));
     const cookie = await w.signIn();
     const before = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(before).toContain("To check<span> · 2</span>");
-    expect(before).toContain("Ignore</button>");
+    expect(before).toContain("확인 필요<span> · 2</span>");
+    expect(before).toContain("무시</button>");
 
     const res = await post(cookie, `/dashboard/campaigns/${id}/ignore`, { comment_id: near.id });
     expect(res.status).toBe(303);
@@ -292,8 +292,8 @@ describe("answering a missed comment", () => {
     expect(await status(near.id)).toMatchObject({ status: "skipped", reason: "ignored on To check" });
 
     const after = await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text();
-    expect(after).toContain("Ignored. Nothing was sent.");
-    expect(after).toContain("To check<span> · 1</span>");
+    expect(after).toContain("무시했어요. 아무것도 보내지 않았어요.");
+    expect(after).toContain("확인 필요<span> · 1</span>");
     const missed = await missedComments(await w.ctx(), await listCampaigns(env.DB, true));
     expect(missed.get(id)?.map((m) => m.id)).not.toContain(near.id);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM conversations").first()).toEqual({ n: 0 });
@@ -328,7 +328,7 @@ describe("answering a missed comment", () => {
     const cookie = await w.signIn();
     const res = await post(cookie, `/dashboard/campaigns/${id}/by-hand`, { type: "missed", id: long.id, reply: "1" });
     expect(res.headers.get("location")).toMatch(new RegExp(`^/dashboard/campaigns/${id}\\?sent=byhand&reply=\\d+#to-check$`));
-    expect(await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text()).toContain("Paste this in your Instagram reply");
+    expect(await (await w.fetch(res.headers.get("location")!, { headers: { cookie } })).text()).toContain("인스타그램 답장에 이걸 붙여 넣으세요");
     expect(w.meta.sent).toHaveLength(0);
   });
 

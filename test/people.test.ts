@@ -62,18 +62,18 @@ describe("people, not attempts", () => {
     expect(Number(counts.failedDms)).toBeGreaterThan(3);
 
     const card = await (await w.fetch("/dashboard", { headers: { cookie } })).text();
-    expect(card).toContain("<b>4</b> asked");
-    expect(card).toContain('<span title="3 by OwnChats, 1 by hand"><b>4</b> answered</span>');
-    expect(card).toContain("<b>1</b> tapped");
-    expect(card).toContain("1 person waiting on you");
+    expect(card).toContain("<b>4</b> 요청");
+    expect(card).toContain('<span title="자동 3, 직접 1"><b>4</b> 응답</span>');
+    expect(card).toContain("<b>1</b> 버튼 누름");
+    expect(card).toContain("1명 확인 대기 중");
     expect(card).not.toContain("DMs sent");
     expect(card).not.toContain("failed</div>");
-    expect(card).toContain('title="1 person tapped and got nothing">1 person waiting on Agents library</a>');
+    expect(card).toContain('title="1명 버튼을 눌렀지만 못 받음">Agents library에서 1명 대기 중</a>');
 
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("<b>4 asked</b>: 3 answered by OwnChats, 1 by hand,");
-    expect(page).toContain("Instagram refused 3 people at some point: 1 got it on a retry, 1 answered by hand, 1 waiting.");
-    expect(page).toContain("What Instagram refused, attempt by attempt");
+    expect(page).toContain("<b>요청 4명</b>: 자동 응답 3명, 직접 1명,");
+    expect(page).toContain("인스타그램이 한때 3명에게 거부함: 재시도로 받음 1명, 직접 답함 1명, 대기 1명.");
+    expect(page).toContain("인스타그램이 거부한 내역 (시도별)");
     expect(page).not.toContain("<h2>Comments</h2>");
   });
 
@@ -109,7 +109,7 @@ describe("people, not attempts", () => {
     const cookie = await w.signIn();
     const card = await (await w.fetch("/dashboard", { headers: { cookie } })).text();
     expect(card).not.toContain("Waiting on you");
-    expect(card).toContain("Nothing needs you right now.");
+    expect(card).toContain("지금 확인할 일이 없어요.");
   });
 });
 
@@ -124,7 +124,7 @@ describe("Copy reply", () => {
     const location = res.headers.get("location")!;
     expect(location).toMatch(new RegExp(`^/dashboard/campaigns/${id}\\?sent=byhand&reply=\\d+#to-check$`));
     const page = await (await w.fetch(location, { headers: { cookie } })).text();
-    expect(page).toContain(`Marked @${FAN.username} as answered by hand. Paste this in your Instagram reply:`);
+    expect(page).toContain(`@${FAN.username}을 직접 답함으로 표시했어요. 인스타그램 답장에 이걸 붙여 넣으세요:`);
     const link = page.match(/https:\/\/ownchats\.example\.workers\.dev\/go\/[A-Za-z0-9_-]+/)![0];
     expect(await w.realUrl(link)).toBe("https://example.com/library");
     expect(w.meta.sent).toHaveLength(0);
@@ -140,7 +140,7 @@ describe("Copy reply", () => {
     const conversationId = (await env.DB.prepare("SELECT id FROM conversations").first<{ id: number }>())!.id;
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}?sent=byhand&reply=${conversationId}`, { headers: { cookie } })).text();
-    expect(page).not.toContain("Paste this in your Instagram reply");
+    expect(page).not.toContain("인스타그램 답장에 이걸 붙여 넣으세요");
     w.clock.advance(DAY);
   });
 });

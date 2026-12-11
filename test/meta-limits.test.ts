@@ -70,7 +70,7 @@ describe("one private reply per comment", () => {
     w.meta.failNext("sendPrivateReply", new MetaError("Invalid parameter", 400, 100));
     await w.sendComment(w.comment("agents", FAN));
     const dm = w.meta.sent.find((s) => s.kind === "private_reply")!;
-    expect(dm.message).toMatchObject({ kind: "text", text: expect.stringContaining("email") });
+    expect(dm.message).toMatchObject({ kind: "text", text: expect.stringContaining("이메일") });
     // The conversation now waits for the email.
     await w.sendDm(FAN.id, "fan@example.com");
     expect(await env.DB.prepare("SELECT email FROM leads").first()).toMatchObject({ email: "fan@example.com" });
@@ -138,7 +138,7 @@ describe("follow-ups only within 24 hours of the person's reply", () => {
     await w.sendDm(FAN.id, "no thanks");
     const kinds = w.meta.sentTo(FAN.id).map((s) => s.message);
     expect(kinds).toHaveLength(3);
-    expect(kinds[1]).toMatchObject({ kind: "text", text: expect.stringContaining("doesn't look like an email") });
+    expect(kinds[1]).toMatchObject({ kind: "text", text: expect.stringContaining("이메일 주소가 아닌 것 같아요") });
     expect(kinds[2]).toMatchObject({ kind: "buttons" });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first()).toMatchObject({ n: 0 });
     // Done means done: more messages get nothing.
@@ -166,7 +166,7 @@ describe("follow-ups only within 24 hours of the person's reply", () => {
     w.clock.advance(DAY - MINUTE);
     await w.sendDm(FAN.id, "what?");
     expect(w.meta.sentTo(FAN.id)).toHaveLength(2);
-    expect(w.meta.sentTo(FAN.id)[1]!.message).toMatchObject({ text: expect.stringContaining("doesn't look like an email") });
+    expect(w.meta.sentTo(FAN.id)[1]!.message).toMatchObject({ text: expect.stringContaining("이메일 주소가 아닌 것 같아요") });
     w.clock.advance(DAY + MINUTE);
     await w.sendDm(FAN.id, "something else entirely");
     expect(w.meta.sentTo(FAN.id)).toHaveLength(2);
@@ -331,7 +331,7 @@ describe("DM keyword", () => {
     w.meta.usernames.set(FAN.id, FAN.username);
     await w.sendDm(FAN.id, "hi, AGENTS please");
     expect(w.meta.calls).not.toContain("sendPrivateReply");
-    expect(w.meta.sentTo(FAN.id)[0]!.message).toMatchObject({ kind: "text", text: expect.stringContaining("email") });
+    expect(w.meta.sentTo(FAN.id)[0]!.message).toMatchObject({ kind: "text", text: expect.stringContaining("이메일") });
     await w.sendDm(FAN.id, "fan@example.com");
     expect(await env.DB.prepare("SELECT username FROM leads").first()).toMatchObject({ username: FAN.username });
   });
@@ -404,7 +404,7 @@ describe("email modes", () => {
     await w.sendComment(w.comment("agents", FAN));
     await w.tap(FAN.id, `${OPEN_PAYLOAD_PREFIX}${id}`);
     const [link] = w.meta.sentTo(FAN.id);
-    expect(link!.message).toMatchObject({ kind: "buttons", text: "Here you go:" });
+    expect(link!.message).toMatchObject({ kind: "buttons", text: "여기 있어요:" });
     await w.sendDm(FAN.id, "fan@example.com");
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM leads").first()).toMatchObject({ n: 0 });
   });
@@ -415,7 +415,7 @@ describe("email modes", () => {
     await w.tap(FAN.id, `${OPEN_PAYLOAD_PREFIX}${id}`);
     expect(w.meta.sentTo(FAN.id)).toHaveLength(1);
     const [link] = w.meta.sentTo(FAN.id);
-    expect(await w.unwrap(link!.message)).toEqual({ kind: "buttons", text: "Here you go:", buttons: [{ type: "web_url", title: "Open", url: "https://example.com/library" }] });
+    expect(await w.unwrap(link!.message)).toEqual({ kind: "buttons", text: "여기 있어요:", buttons: [{ type: "web_url", title: "열기", url: "https://example.com/library" }] });
     expect(await state()).toBe("awaiting_open");
 
     await w.openLink(FAN.id);
@@ -427,8 +427,8 @@ describe("email modes", () => {
     expect(await env.DB.prepare("SELECT email, consent_text FROM leads").first()).toEqual({ email: "fan@example.com", consent_text: "Guides by email from test_creator" });
     expect(w.meta.sentTo(FAN.id)[2]!.message).toEqual({
       kind: "buttons",
-      text: "Thanks, you're on the list!",
-      buttons: [{ type: "web_url", title: "Privacy", url: `${BASE}/privacy` }],
+      text: "고마워요, 등록됐어요!",
+      buttons: [{ type: "web_url", title: "개인정보 처리방침", url: `${BASE}/privacy` }],
     });
     expect(await state()).toBe("done");
   });
@@ -478,7 +478,7 @@ describe("email modes", () => {
     const id = await w.campaign({ emailMode: "optional" });
     await w.sendComment(w.comment("agents", FAN));
     await w.tap(FAN.id, `${OPEN_PAYLOAD_PREFIX}${id}`);
-    expect(w.meta.sentTo(FAN.id)[0]!.message).toMatchObject({ kind: "buttons", text: `Here you go:\n\n${EMAIL_LINES.optionalPrompt}` });
+    expect(w.meta.sentTo(FAN.id)[0]!.message).toMatchObject({ kind: "buttons", text: `여기 있어요:\n\n${EMAIL_LINES.optionalPrompt}` });
     expect(await state()).toBe("optional_email");
   });
 
@@ -488,7 +488,7 @@ describe("email modes", () => {
     await w.tap(FAN.id, `${OPEN_PAYLOAD_PREFIX}${id}`);
     await w.openLink(FAN.id);
     await w.sendDm(FAN.id, "fan@example.com");
-    expect(w.meta.sentTo(FAN.id).at(-1)!.message).toEqual({ kind: "text", text: "Thanks, you're on the list!" });
+    expect(w.meta.sentTo(FAN.id).at(-1)!.message).toEqual({ kind: "text", text: "고마워요, 등록됐어요!" });
   });
 
   it("link plus optional email: other replies get no re-ask, and silence is fine", async () => {
@@ -511,7 +511,7 @@ describe("email modes", () => {
     const dm = w.meta.sent.find((s) => s.kind === "private_reply")!;
     expect(await w.unwrap(dm.message)).toEqual({
       kind: "text",
-      text: `Here you go:\n\n${EMAIL_LINES.optionalPrompt}\nhttps://example.com/library`,
+      text: `여기 있어요:\n\n${EMAIL_LINES.optionalPrompt}\nhttps://example.com/library`,
     });
   });
 
@@ -533,7 +533,7 @@ describe("email modes", () => {
     await w.sendDm(FAN.id, "fan@example.com");
     expect(w.meta.sentTo(FAN.id)[1]!.message).toMatchObject({ kind: "buttons", text: "Thanks Invented Fan! Here it is:" });
     const lead = await env.DB.prepare("SELECT consent_text FROM leads").first<{ consent_text: string }>();
-    expect(lead!.consent_text).toContain("What's your email?");
+    expect(lead!.consent_text).toContain("이메일 주소를 알려 주세요!");
   });
 });
 
@@ -574,7 +574,7 @@ describe("editable texts", () => {
     await w.sendComment(w.comment("plain", FAN2));
     expect(await w.unwrap(w.meta.sent.find((s) => s.kind === "private_reply" && s.to !== w.meta.sent[0]!.to)!.message)).toEqual({
       kind: "text",
-      text: "Here you go:\nhttps://example.com/a\nhttps://example.com/b",
+      text: "여기 있어요:\nhttps://example.com/a\nhttps://example.com/b",
     });
     expect(plain).toBeGreaterThan(id);
   });

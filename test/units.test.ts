@@ -46,14 +46,14 @@ describe("times on the pages", () => {
   const winter = Date.parse("2026-11-04T12:00:00Z");
   const summer = Date.parse("2026-07-01T12:00:00Z");
   it("show in the owner's zone, with its abbreviation, daylight saving included", () => {
-    expect(fmtTime(winter, "UTC")).toBe("Nov 4, 12:00 PM");
-    expect(fmtTime(winter, "America/Toronto")).toBe("Nov 4, 7:00 AM");
-    expect(fmtTime(summer, "America/Toronto")).toBe("Jul 1, 8:00 AM");
-    expect(fmtTime(Date.parse("2026-11-04T05:30:00Z"), "UTC")).toBe("Nov 4, 5:30 AM");
+    expect(fmtTime(winter, "UTC")).toBe("11월 4일 오후 12:00");
+    expect(fmtTime(winter, "America/Toronto")).toBe("11월 4일 오전 7:00");
+    expect(fmtTime(summer, "America/Toronto")).toBe("7월 1일 오전 8:00");
+    expect(fmtTime(Date.parse("2026-11-04T05:30:00Z"), "UTC")).toBe("11월 4일 오전 5:30");
     expect(fmtTime(0, "UTC")).toBe("");
     // Given now, a time from another year names it.
-    expect(fmtTime(winter, "UTC", winter + 86_400_000)).toBe("Nov 4, 12:00 PM");
-    expect(fmtTime(winter, "UTC", Date.parse("2027-01-02T00:00:00Z"))).toBe("Nov 4, 2026, 12:00 PM");
+    expect(fmtTime(winter, "UTC", winter + 86_400_000)).toBe("11월 4일 오후 12:00");
+    expect(fmtTime(winter, "UTC", Date.parse("2027-01-02T00:00:00Z"))).toBe("2026년 11월 4일 오후 12:00");
   });
 
   it("give the day in that zone, which can differ from UTC's", () => {

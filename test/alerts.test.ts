@@ -512,7 +512,7 @@ describe("/api/health", () => {
     const blocked = await health();
     expect(blocked.ok).toBe(false);
     expect(blocked.problems).toEqual([
-      { key: "blocked", name: "Meta blocking your app", title: "Meta is blocking your app", message: expect.stringContaining("Confirm Account"), since: expect.any(String) },
+      { key: "blocked", name: "Meta가 앱을 차단함", title: "Meta is blocking your app", message: expect.stringContaining("Confirm Account"), since: expect.any(String) },
     ]);
     expect(Date.parse(blocked.checked_at)).toBeGreaterThan(w.clock.now() - 6 * MINUTE);
     w.meta.failAll = null;
@@ -742,12 +742,12 @@ describe("heartbeat", () => {
     expect(pings()).toHaveLength(1);
     const cookie = await w.signIn();
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
-    expect(page).toContain("The last visit failed");
+    expect(page).toContain("마지막 접속 실패");
     await runs(5, MINUTE);
     expect(pings()).toHaveLength(2);
     const after = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
-    expect(after).not.toContain("The last visit failed");
-    expect(after).toContain("Last visit:");
+    expect(after).not.toContain("마지막 접속 실패");
+    expect(after).toContain("마지막 접속:");
   });
 });
 
@@ -758,15 +758,15 @@ describe("Settings, Alerts", () => {
   it("saves the URLs encrypted, and refuses one that isn't https", async () => {
     const cookie = await w.signIn();
     const bad = await (await post(cookie, "/dashboard/settings/alerts", { do: "save", alert_url: "http://ntfy.sh/x", alert_format: "text", heartbeat_url: "" })).text();
-    expect(bad).toContain("must start with https://");
+    expect(bad).toContain("https://로 시작해야 해요");
     const res = await post(cookie, "/dashboard/settings/alerts", { do: "save", alert_url: NTFY, alert_format: "text", heartbeat_url: HEARTBEAT });
     expect(res.status).toBe(303);
     const stored = await env.DB.prepare("SELECT value FROM settings WHERE key = 'alert_url'").first<{ value: string }>();
     expect(stored!.value).not.toContain("ntfy");
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
     expect(page).toContain(NTFY);
-    expect(page).toContain("Send a test alert");
-    expect(page).toContain("No alert is open.");
+    expect(page).toContain("테스트 알림 보내기");
+    expect(page).toContain("진행 중인 알림이 없어요.");
   });
 
   it("sends a test alert to ntfy and says it was delivered", async () => {
@@ -779,10 +779,10 @@ describe("Settings, Alerts", () => {
     expect(req!.headers).toMatchObject({ title: "OwnChats test alert", tags: "bell", click: `${BASE}/dashboard` });
     expect(req!.body).toContain("This is a test from OwnChats for @test_creator");
     const page = await (await w.fetch(new URL(res.headers.get("location")!, BASE).pathname + new URL(res.headers.get("location")!, BASE).search, { headers: { cookie } })).text();
-    expect(page).toContain("Test alert delivered (HTTP 200)");
+    expect(page).toContain("테스트 알림 전달됨 (HTTP 200)");
     // A test is outside the daily cap and the alert state, and out of the lead webhook's deliveries.
     expect(await env.DB.prepare("SELECT value FROM settings WHERE key = 'alert_state'").first()).toBeNull();
-    expect(page).not.toContain("Recent deliveries");
+    expect(page).not.toContain("최근 전달");
   });
 
   it("lists the alerts open now", async () => {
@@ -791,7 +791,7 @@ describe("Settings, Alerts", () => {
     await TRIGGERS.gave_up!.make();
     await w.cron();
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
-    expect(page).toContain("Open now: People waiting for you to send their DM");
+    expect(page).toContain("진행 중: 직접 DM을 보내 줘야 하는 사람");
   });
 
   it("turns everything off", async () => {

@@ -53,7 +53,7 @@ describe("a new campaign after the newest one was deleted", () => {
     expect(csv).toEqual({ campaign_id: old, name: null });
     // The activity page says the log's campaign is gone.
     const log = await (await w.fetch("/dashboard/activity", { headers: { cookie: await w.signIn() } })).text();
-    expect(log).toContain(`deleted campaign ${old}`);
+    expect(log).toContain(`삭제된 캠페인 ${old}`);
   });
 
   it("does not send its DM for a comment the deleted campaign was still trying to answer", async () => {

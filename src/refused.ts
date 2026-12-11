@@ -45,8 +45,8 @@ const REFUSED_REASONS = [TRANSIENT_REASON, GAVE_UP_REASON];
 
 /** What a pending message is, by the reason it will be logged with. */
 function whatMessage(kind: string, reason: string): string {
-  if (kind === "link") return `the link (${reason})`;
-  return `the next message (${reason})`;
+  if (kind === "link") return `링크 (${reason})`;
+  return `다음 메시지 (${reason})`;
 }
 
 /** How long someone who got nothing after a refusal is listed, so the owner can answer by hand: as long as Meta keeps the comment answerable. */
@@ -100,7 +100,7 @@ export async function refusedSends(ctx: Ctx, campaignIds: number[]): Promise<Map
       id: String(c.id),
       personId: (c.from_id as string | null) ?? null,
       username: (c.from_username as string | null) ?? null,
-      what: "the first DM",
+      what: "첫 DM",
       nextAt: c.status === "queued" ? ((c.next_attempt_at as number | null) ?? now) : null,
       attempts: Number(c.attempts),
       since: Number(c.first_refused_at ?? c.commented_at),
@@ -114,7 +114,7 @@ export async function refusedSends(ctx: Ctx, campaignIds: number[]): Promise<Map
       id: String(m.id),
       personId: null,
       username: (m.username as string | null) ?? null,
-      what: m.pending_message !== null ? whatMessage(String(m.pending_kind), String(m.pending_reason)) : "the message after their tap",
+      what: m.pending_message !== null ? whatMessage(String(m.pending_kind), String(m.pending_reason)) : "버튼 누른 뒤 메시지",
       nextAt: (m.pending_at as number | null) ?? null,
       attempts: Number(m.pending_attempts),
       since: Number(m.pending_since ?? m.last_inbound_at),

@@ -200,7 +200,7 @@ export const APP_BLOCKED_SUBCODE = 5258005;
 
 /** The reason shown for MetaError.appBlocked, wherever a Meta refusal is explained. Alerts look for it. */
 export const APP_BLOCKED_REASON =
-  "Meta has blocked every call from your Meta app. Usually Meta wants your developer account confirmed: open developers.facebook.com/apps, follow \"Confirm Account\", and OwnChats picks up again on its own";
+  "Meta가 내 Meta 앱의 모든 호출을 막았어요. 보통 개발자 계정 확인이 필요해서예요. developers.facebook.com/apps에서 \"Confirm Account\"를 진행하면 자동으로 다시 작동해요";
 
 export class MetaError extends Error {
   constructor(

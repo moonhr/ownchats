@@ -33,8 +33,8 @@ describe("Hide under To check", () => {
     const { id, near, cookie } = await nearMiss();
     await w.sendComment(w.comment("Did the agents list hold up for you after a week of using it?", FAN2));
     const before = await page(cookie, `/dashboard/campaigns/${id}`);
-    expect(before).toContain("Hide</button>");
-    expect(before).toContain("hidden for everyone but its writer, who isn&#39;t told");
+    expect(before).toContain("숨기기</button>");
+    expect(before).toContain("작성자 외에는 안 보이고 작성자에게 알림도 없어요");
 
     const res = await post(cookie, `/dashboard/campaigns/${id}/hide`, { comment_id: near.id });
     expect(res.status).toBe(303);
@@ -48,9 +48,9 @@ describe("Hide under To check", () => {
     expect(logged).toEqual({ outcome: "saved", campaign_id: id, detail: "no matching campaign" });
 
     const after = await page(cookie, res.headers.get("location")!);
-    expect(after).toContain("Hidden on Instagram. Nothing was sent");
-    expect(after).toContain("Undo</button>");
-    expect(after).toContain("To check<span> · 1</span>");
+    expect(after).toContain("인스타그램에서 숨겼어요. 아무것도 보내지 않았고");
+    expect(after).toContain("되돌리기</button>");
+    expect(after).toContain("확인 필요<span> · 1</span>");
 
     // Gone from the list for good: hiding again, ignoring and answering all find nothing, and Meta isn't asked twice.
     const calls = w.meta.calls.filter((c) => c === "hideComment").length;
@@ -68,19 +68,19 @@ describe("Hide under To check", () => {
     expect(w.meta.hidden.has(near.id)).toBe(false);
     expect(await status(near.id)).toMatchObject({ status: "skipped", reason: "no matching campaign" });
     expect(await listed(id)).toEqual([near.id]);
-    expect(await page(cookie, res.headers.get("location")!)).toContain("Shown again on Instagram, and back in To check.");
+    expect(await page(cookie, res.headers.get("location")!)).toContain("인스타그램에 다시 보이고, 확인 목록으로 돌아왔어요.");
     // Nothing left to undo, and an old link offers no Undo.
     expect((await post(cookie, `/dashboard/campaigns/${id}/unhide`, { comment_id: near.id })).headers.get("location")).toContain("problem=gone");
-    expect(await page(cookie, `/dashboard/campaigns/${id}?hidden=${near.id}`)).not.toContain("Undo</button>");
+    expect(await page(cookie, `/dashboard/campaigns/${id}?hidden=${near.id}`)).not.toContain("되돌리기</button>");
   });
 
   it("keeps the comment in To check and says why when Meta refuses, without raising the failure count", async () => {
     const { id, near, cookie } = await nearMiss();
     const cases: [MetaError, string, string][] = [
-      [new MetaError("(#10) Application does not have permission for this action", 403, 10), "problem=hide_permission", "needs instagram_manage_comments"],
-      [new MetaError("(#4) Application request limit reached", 400, 4), "problem=hide_limit", "try again in a few minutes"],
-      [new MetaError("Error validating access token", 401, 190), "problem=hide_token", "reconnect on the setup page"],
-      [new MetaError("Something Meta has no words for", 400, 1234), "problem=hide_refused", "the activity log has Meta&#39;s reason"],
+      [new MetaError("(#10) Application does not have permission for this action", 403, 10), "problem=hide_permission", "instagram_manage_comments가 필요해요"],
+      [new MetaError("(#4) Application request limit reached", 400, 4), "problem=hide_limit", "몇 분 뒤 다시 시도하세요"],
+      [new MetaError("Error validating access token", 401, 190), "problem=hide_token", "설정 페이지에서 다시 연결한 뒤"],
+      [new MetaError("Something Meta has no words for", 400, 1234), "problem=hide_refused", "이유는 활동 기록에 있어요"],
     ];
     for (const [err, key, words] of cases) {
       w.meta.failNext("hideComment", err);
@@ -108,7 +108,7 @@ describe("Hide under To check", () => {
     w.meta.comments.delete(near.id);
     const res = await post(cookie, `/dashboard/campaigns/${id}/hide`, { comment_id: near.id });
     expect(res.headers.get("location")).toBe(`/dashboard/campaigns/${id}?problem=hide_deleted#to-check`);
-    expect(await page(cookie, res.headers.get("location")!)).toContain("it was probably deleted");
+    expect(await page(cookie, res.headers.get("location")!)).toContain("아마 삭제됨");
     expect(await status(near.id)).toMatchObject({ status: "skipped", reason: "no matching campaign" });
     expect(await listed(id)).toEqual([near.id]);
   });

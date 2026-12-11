@@ -81,9 +81,9 @@ describe("campaign results", () => {
 
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("Last 24 hours");
-    expect(page).toContain("no keyword matched");
-    expect(page).toContain("DM sent, no tap yet");
+    expect(page).toContain("최근 24시간");
+    expect(page).toContain("맞는 키워드 없음");
+    expect(page).toContain("DM 보냄, 아직 안 누름");
     expect(page).toContain("1 (50%)"); // one of the two tapped
     expect(page).toContain("could you send me the agnets &lt;script&gt;x&lt;/script&gt;");
     expect(page).not.toContain("<script>x</script>");
@@ -104,7 +104,7 @@ describe("campaign results", () => {
     expect(r.month).toMatchObject({ total: 2, answered: 2, skipped: 0 });
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("Comments that matched its keyword, on any post, last 30 days: 2 comments, 2 answered, 0 skipped.");
+    expect(page).toContain("모든 게시물에서 키워드가 맞은 댓글, 최근 30일: 댓글 2개, 응답 2, 건너뜀 0.");
     expect(page).not.toContain("nice video");
   });
 
@@ -116,7 +116,7 @@ describe("campaign results", () => {
     expect(r.month).toMatchObject({ total: 1, answered: 0, answeredElsewhere: 1 });
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${reel}`, { headers: { cookie } })).text();
-    expect(page).toContain("by Prompts");
+    expect(page).toContain("Prompts에서");
   });
 
   it("list Meta's refusals", async () => {
@@ -128,7 +128,7 @@ describe("campaign results", () => {
     expect(r.failures).toEqual([{ kind: "private_reply", reason: expect.stringContaining("Allow access to messages"), n: 1, last: w.clock.now() }]);
     const cookie = await w.signIn();
     const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-    expect(page).toContain("First DM: ");
+    expect(page).toContain("첫 DM: ");
   });
 
   it("put the form behind Edit, and come back to the results after saving", async () => {

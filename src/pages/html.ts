@@ -26,10 +26,34 @@ export function html(strings: TemplateStringsArray, ...values: unknown[]): Html 
 }
 
 /** 12345 as "12,345". */
-export const fmtCount = (n: number): string => n.toLocaleString("en-US");
+export const fmtCount = (n: number): string => n.toLocaleString("ko-KR");
 
-/** "1 comment", "3 comments". */
-export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+/** English count words, as Korean: the noun (if any) and its counter. "comment" gives "댓글 3개". */
+const KO_COUNT: Record<string, [string, string]> = {
+  comment: ["댓글", "개"],
+  person: ["", "명"],
+  "person is": ["", "명이"],
+  "DM attempt": ["DM 시도", "건"],
+  "other failure": ["기타 실패", "건"],
+  campaign: ["캠페인", "개"],
+  spelling: ["표기", "개"],
+  day: ["", "일"],
+  email: ["이메일", "개"],
+  conversation: ["대화", "개"],
+  "log entry": ["기록", "개"],
+  try: ["", "번 시도"],
+  tap: ["누름", "회"],
+  link: ["링크", "개"],
+  "first DM": ["첫 DM", "건"],
+  time: ["", "번"],
+};
+
+/** "댓글 1개", "3명". Words without a Korean entry keep the English form. */
+export const plural = (n: number, one: string, many = `${one}s`): string => {
+  const ko = KO_COUNT[one];
+  if (ko) return `${ko[0] ? `${ko[0]} ` : ""}${fmtCount(n)}${ko[1]}`;
+  return `${n} ${n === 1 ? one : many}`;
+};
 
 /** Trusted markup only. */
 export function raw(s: string): Html {
@@ -205,16 +229,16 @@ td.num,th.num{text-align:right}table.figures{max-width:480px}
 // Escape or a press outside closes the app switcher and the "···" menu.
 const MENUS_SCRIPT = `const shutMenus=k=>document.querySelectorAll('details.apps[open],details.more[open]').forEach(d=>{if(!k||!d.contains(k))d.open=false});document.addEventListener('click',e=>shutMenus(e.target));addEventListener('keydown',e=>{if(e.key==='Escape')shutMenus(null)});`;
 
-const COPY_SCRIPT = `document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;navigator.clipboard.writeText(b.getAttribute('data-copy')).then(()=>{const t=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=t,1200)})});`;
+const COPY_SCRIPT = `document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;navigator.clipboard.writeText(b.getAttribute('data-copy')).then(()=>{const t=b.textContent;b.textContent='복사됨';setTimeout(()=>b.textContent=t,1200)})});`;
 
 /** A section of the signed-in pages; the header marks the one being shown. */
 export type Section = "campaigns" | "leads" | "activity" | "settings" | "setup";
 
 /** The places, as tabs in the top bar and in the foot menu on a phone. Setup and Settings sit in the "···" menu. */
 const SECTIONS: [Section, string, string][] = [
-  ["campaigns", "/dashboard", "Campaigns"],
-  ["leads", "/dashboard/leads", "Leads"],
-  ["activity", "/dashboard/activity", "Activity"],
+  ["campaigns", "/dashboard", "캠페인"],
+  ["leads", "/dashboard/leads", "리드"],
+  ["activity", "/dashboard/activity", "활동"],
 ];
 
 function navLink(section: Section, href: string, label: string, current: Section): Html {
@@ -293,9 +317,9 @@ const TICK = raw(`<svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path
 
 /** The name top left: with apps, it opens the switcher (the mark alone on a phone); without, it links home. */
 export function brand(apps: AppLink[] | null): Html {
-  if (!apps) return html`<a class="brand" href="/" title="Home">OwnChats</a>`;
+  if (!apps) return html`<a class="brand" href="/" title="홈">OwnChats</a>`;
   const here = apps.find((a) => a.current)!;
-  return html`<details class="apps"><summary aria-label="${here.name}: switch app" title="Switch app"><span class="am on">${here.mark}</span><span class="an">${here.name}</span>${CHEV}</summary><div class="menu">${apps.map((a) =>
+  return html`<details class="apps"><summary aria-label="${here.name}: 앱 전환" title="앱 전환"><span class="am on">${here.mark}</span><span class="an">${here.name}</span>${CHEV}</summary><div class="menu">${apps.map((a) =>
     a.current
       ? html`<a href="/" aria-current="page"><span class="am on">${a.mark}</span><span class="al"><b>${a.name}</b><small>${a.line}</small></span>${TICK}</a>`
       : html`<a href="${a.href}"><span class="am">${a.mark}</span><span class="al"><b>${a.name}</b><small>${a.line}</small></span></a>`,
@@ -304,7 +328,7 @@ export function brand(apps: AppLink[] | null): Html {
 
 /** The "···" menu at the right of the top bar: Setup, Settings, and Sign out, which stays a form. */
 function moreMenu(current: Section): Html {
-  return html`<details class="more"><summary aria-label="Setup, Settings and Sign out" title="Setup, Settings and Sign out">···</summary><div class="menu">${navLink("setup", "/setup", "Setup", current)}${navLink("settings", "/dashboard/settings", "Settings", current)}<form method="post" action="/logout"><button>Sign out</button></form></div></details>`;
+  return html`<details class="more"><summary aria-label="연결 설정, 설정, 로그아웃" title="연결 설정, 설정, 로그아웃">···</summary><div class="menu">${navLink("setup", "/setup", "연결 설정", current)}${navLink("settings", "/dashboard/settings", "설정", current)}<form method="post" action="/logout"><button>로그아웃</button></form></div></details>`;
 }
 
 /**
@@ -326,10 +350,10 @@ export function page(title: string, body: Html, opts: { nav?: Section; head?: Ht
   // Home is "/", which sends the owner to the dashboard, or to setup while nothing is connected.
   const nav = current
     ? html`<header class="top">${brand(apps)}
-        <nav class="tabs" aria-label="Main">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav><span class="gr"></span>${moreMenu(current)}</header>`
+        <nav class="tabs" aria-label="메인">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav><span class="gr"></span>${moreMenu(current)}</header>`
     : "";
-  const foot = current ? html`<nav class="foot" aria-label="Pages">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav>` : "";
-  const doc = html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  const foot = current ? html`<nav class="foot" aria-label="페이지">${SECTIONS.map(([s, href, label]) => navLink(s, href, label, current))}</nav>` : "";
+  const doc = html`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">${FAVICON}<title>${title}</title><style>${raw(STYLE)}</style>${opts.head ?? ""}</head>
 <body${current ? raw(' class="nav"') : ""}>${nav}<main${opts.wide ? raw(' class="wide"') : ""}>${body}</main>${foot}<script>${raw(COPY_SCRIPT)}${current ? raw(MENUS_SCRIPT) : ""}</script></body></html>`;
   return new Response(doc.value, {
@@ -349,7 +373,7 @@ export function page(title: string, body: Html, opts: { nav?: Section; head?: Ht
 }
 
 export function copyField(value: string): Html {
-  return html`<div class="copy"><code>${value}</code><button type="button" data-copy="${value}">Copy</button></div>`;
+  return html`<div class="copy"><code>${value}</code><button type="button" data-copy="${value}">복사</button></div>`;
 }
 
 export function redirect(location: string, headers: Record<string, string> = {}): Response {
@@ -376,8 +400,6 @@ function partsIn(ms: number, tz: string): Record<string, string> {
   return Object.fromEntries(f.formatToParts(ms).map((p) => [p.type, p.value]));
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /**
  * A time in the owner's zone (timeZoneOf), as the owner's other apps write it: "Nov 6, 9:03 AM".
  * Given now, a time from another year names it: "Nov 6, 2025, 9:03 AM".
@@ -386,8 +408,8 @@ export function fmtTime(ms: number | null | undefined, tz: string, now?: number)
   if (!ms) return "";
   const p = partsIn(ms, tz);
   const h = Number(p.hour);
-  const year = now !== undefined && partsIn(now, tz).year !== p.year ? `, ${p.year}` : "";
-  return `${MONTHS[Number(p.month) - 1]} ${Number(p.day)}${year}, ${h % 12 || 12}:${p.minute} ${h < 12 ? "AM" : "PM"}`;
+  const year = now !== undefined && partsIn(now, tz).year !== p.year ? `${p.year}년 ` : "";
+  return `${year}${Number(p.month)}월 ${Number(p.day)}일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${p.minute}`;
 }
 
 /** The day in the owner's zone: "2026-11-06". */

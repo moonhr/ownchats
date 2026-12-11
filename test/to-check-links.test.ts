@@ -22,7 +22,7 @@ async function toCheck(from: { id: string; username?: string }) {
   await w.sendComment(near);
   const cookie = await w.signIn();
   const page = await (await w.fetch(`/dashboard/campaigns/${id}`, { headers: { cookie } })).text();
-  const section = page.slice(page.indexOf("To check<span>"));
+  const section = page.slice(page.indexOf("확인 필요<span>"));
   return { near, section };
 }
 
@@ -34,7 +34,7 @@ describe("links under To check", () => {
 
   it("shows no profile link when the username is unknown", async () => {
     const { section } = await toCheck({ id: "900000000000009" });
-    expect(section).toContain("<b>Someone <span");
+    expect(section).toContain("<b>누군가 <span");
     expect(section).not.toContain("https://www.instagram.com/undefined/");
     expect(section).not.toMatch(/href="https:\/\/www\.instagram\.com\/[^"]*\/" target="_blank" rel="noopener noreferrer">@/);
   });
@@ -49,29 +49,29 @@ describe("links under To check", () => {
   it("links the post and the comment from a /p/ permalink", async () => {
     await setPermalink("https://www.instagram.com/p/Abc_12-3/");
     const { near, section } = await toCheck(FAN);
-    expect(section).toContain(`<a href="https://www.instagram.com/p/Abc_12-3/" target="_blank" rel="noopener noreferrer">View post</a>`);
-    expect(section).toContain(`<a href="https://www.instagram.com/p/Abc_12-3/c/${near.id}/" target="_blank" rel="noopener noreferrer">View comment</a>`);
+    expect(section).toContain(`<a href="https://www.instagram.com/p/Abc_12-3/" target="_blank" rel="noopener noreferrer">게시물 보기</a>`);
+    expect(section).toContain(`<a href="https://www.instagram.com/p/Abc_12-3/c/${near.id}/" target="_blank" rel="noopener noreferrer">댓글 보기</a>`);
   });
 
   it("links the post and the comment from a /reel/ permalink", async () => {
     await setPermalink("https://www.instagram.com/reel/XyZ987/");
     const { near, section } = await toCheck(FAN);
-    expect(section).toContain(`<a href="https://www.instagram.com/reel/XyZ987/" target="_blank" rel="noopener noreferrer">View post</a>`);
-    expect(section).toContain(`<a href="https://www.instagram.com/p/XyZ987/c/${near.id}/" target="_blank" rel="noopener noreferrer">View comment</a>`);
+    expect(section).toContain(`<a href="https://www.instagram.com/reel/XyZ987/" target="_blank" rel="noopener noreferrer">게시물 보기</a>`);
+    expect(section).toContain(`<a href="https://www.instagram.com/p/XyZ987/c/${near.id}/" target="_blank" rel="noopener noreferrer">댓글 보기</a>`);
   });
 
   it("shows neither post link when the permalink is missing", async () => {
     await setPermalink(null);
     const { section } = await toCheck(FAN);
-    expect(section).toContain("Close to");
-    expect(section).not.toContain("View post");
+    expect(section).toContain("와 비슷해요");
+    expect(section).not.toContain("게시물 보기");
     expect(section).not.toContain("View comment");
   });
 
   it("shows neither post link when no media_stats row exists", async () => {
     await env.DB.prepare("DELETE FROM media_stats").run();
     const { section } = await toCheck(FAN);
-    expect(section).not.toContain("View post");
+    expect(section).not.toContain("게시물 보기");
   });
 });
 

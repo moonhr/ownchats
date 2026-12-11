@@ -55,7 +55,7 @@ async function later(ms: number): Promise<void> {
 /** Opens the link, answers the email ask that follows, and returns the saved lead's email. */
 async function emailAfterTheLink(p: { id: string }): Promise<string | undefined> {
   await w.openLink(p.id);
-  expect(texts(p.id).at(-1)).toContain("Reply with your email");
+  expect(texts(p.id).at(-1)).toContain("이메일 주소를 답장으로");
   await w.sendDm(p.id, "invented.fan@example.com");
   return (await env.DB.prepare("SELECT email FROM leads WHERE ig_user_id = ?").bind(p.id).first<{ email: string }>())?.email;
 }
@@ -92,7 +92,7 @@ describe("the gate half", () => {
     await commentAndTap(p, id);
     for (let i = 0; i < 6; i++) await w.tap(p.id, follow(id));
     expect(texts(p.id)).toEqual([1, 2, 3, 4, 5, 5, 5].map(ASK));
-    expect(messages(p.id).map((m) => (m.kind === "buttons" ? m.buttons[0]!.title : ""))).toEqual([...GATE_DEFAULTS.map((a) => a.button), "Check again", "Check again"]);
+    expect(messages(p.id).map((m) => (m.kind === "buttons" ? m.buttons[0]!.title : ""))).toEqual([...GATE_DEFAULTS.map((a) => a.button), "다시 확인", "다시 확인"]);
     expect(links(p.id)).toHaveLength(0);
     expect(await row(p.id)).toMatchObject({ state: "follow_reasked", follow_asked: 7, follows_first: 0, follows: 0 });
   });
@@ -225,7 +225,7 @@ describe("the gate half", () => {
     await commentAndTap(p, id);
     await later(2 * DAY);
     w.meta.followers.add(p.id);
-    await w.sendDm(p.id, "Followed for real");
+    await w.sendDm(p.id, "진짜 팔로우했어요");
     expect(links(p.id)).toHaveLength(1);
   });
 
@@ -596,9 +596,9 @@ describe("the gate in Settings", () => {
     const cookie = await w.signIn();
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
     expect(page).toContain('id="follow-gate"');
-    expect(page).toContain("Not recommended.");
+    expect(page).toContain("권장하지 않아요.");
     expect(page).toContain('<option value="0" selected>');
-    expect(page).toContain("I send this one to followers");
+    expect(page).toContain("팔로워분들께 보내드리고 있어요");
   });
 
   it("starts a run when switched on, keeps it on the way to everyone, and stores only the owner's own wording", async () => {
@@ -631,9 +631,9 @@ describe("the gate in Settings", () => {
     const id = await campaign();
     await commentAndTap(p, id);
     const page = await (await w.fetch("/dashboard/settings", { headers: { cookie } })).text();
-    expect(page).toContain("Neither followed nor had the link");
-    expect(await (await w.fetch("/privacy")).text()).toContain("whether you follow the account");
+    expect(page).toContain("팔로우도 링크도 없음");
+    expect(await (await w.fetch("/privacy")).text()).toContain("그 시점의 팔로우 여부");
     const form = await (await w.fetch(`/dashboard/campaigns/${id}/edit`, { headers: { cookie } })).text();
-    expect(form).toContain("follow gate</a> in Settings is on");
+    expect(form).toContain("팔로우 게이트</a>가 켜져 있어요");
   });
 });

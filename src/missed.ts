@@ -203,12 +203,12 @@ export type AnswerProblem = "offline" | "off" | "gone" | "window" | "already" | 
 
 /** Why "Answer" did nothing, in the dashboard's words. */
 export const ANSWER_PROBLEM: Record<AnswerProblem, string> = {
-  offline: "Instagram is not connected, so nothing can be sent. Reconnect on the setup page.",
-  off: "Switch the campaign on first, then answer.",
-  gone: "That comment can't be answered from here any more: it was answered, deleted, or isn't on this campaign's post.",
-  window: "Meta no longer allows a DM for that comment: it is more than 7 days old.",
-  already: "That person already got this campaign's DM.",
-  spelling: "That spelling doesn't match the comment, so it wasn't added.",
+  offline: "인스타그램이 연결되지 않아 보낼 수 없어요. 설정 페이지에서 다시 연결하세요.",
+  off: "먼저 캠페인을 켠 뒤 응답하세요.",
+  gone: "이 댓글은 여기서 더 이상 응답할 수 없어요. 이미 응답했거나, 삭제됐거나, 이 캠페인의 게시물에 없는 댓글이에요.",
+  window: "7일이 지난 댓글이라 Meta가 더 이상 DM을 허용하지 않아요.",
+  already: "이미 이 캠페인의 DM을 받은 사람이에요.",
+  spelling: "그 표기가 댓글과 맞지 않아 추가하지 않았어요.",
 };
 
 /**
@@ -328,14 +328,14 @@ export type HideProblem = `hide_${HideRefusal | "offline"}`;
 
 /** Why "Hide" (or its Undo) did nothing, in the dashboard's words. Each ends with what stayed as it was. */
 export const HIDE_PROBLEM: Record<HideProblem, string> = {
-  hide_offline: "Instagram is not connected, so nothing can be hidden. Reconnect on the setup page. Nothing changed.",
-  hide_deleted: "Instagram can't find that comment any more: it was probably deleted. Nothing changed here; Ignore takes it off the list.",
+  hide_offline: "인스타그램이 연결되지 않아 숨길 수 없어요. 설정 페이지에서 다시 연결하세요. 바뀐 건 없어요.",
+  hide_deleted: "인스타그램에서 그 댓글을 찾을 수 없어요(아마 삭제됨). 바뀐 건 없고, 무시를 누르면 목록에서 빠져요.",
   hide_permission:
-    "Meta refused: hiding a comment needs instagram_manage_comments in your Meta login configuration. Add it, then reconnect on the setup page. Nothing changed.",
-  hide_limit: "Meta's rate limit or an outage refused it. Nothing changed: try again in a few minutes.",
-  hide_token: "Instagram's token expired or was revoked: reconnect on the setup page, then try again. Nothing changed.",
-  hide_blocked: `${APP_BLOCKED_REASON}. Nothing changed.`,
-  hide_refused: "Meta refused it; the activity log has Meta's reason. Nothing changed.",
+    "Meta가 거부했어요. 댓글을 숨기려면 Meta 로그인 구성에 instagram_manage_comments가 필요해요. 추가한 뒤 설정 페이지에서 다시 연결하세요. 바뀐 건 없어요.",
+  hide_limit: "Meta 호출 한도나 장애로 거부됐어요. 바뀐 건 없어요. 몇 분 뒤 다시 시도하세요.",
+  hide_token: "인스타그램 토큰이 만료되거나 취소됐어요. 설정 페이지에서 다시 연결한 뒤 시도하세요. 바뀐 건 없어요.",
+  hide_blocked: `${APP_BLOCKED_REASON}. 바뀐 건 없어요.`,
+  hide_refused: "Meta가 거부했어요. 이유는 활동 기록에 있어요. 바뀐 건 없어요.",
 };
 
 /** A refused hide in the activity log's words, beside Meta's own. Never "will retry": nothing retries a button. */
@@ -519,10 +519,10 @@ export async function answerOutcome(ctx: Ctx, commentId: string): Promise<{ ok: 
     .bind(commentId)
     .first<{ status: string; reason: string | null; from_username: string | null }>();
   if (!row) return null;
-  const who = row.from_username ? `@${row.from_username}` : "them";
+  const who = row.from_username ? `@${row.from_username}` : "상대";
   switch (row.status) {
     case "done":
-      return { ok: true, text: `Answered: the DM went to ${who}, and the public reply is posted.` };
+      return { ok: true, text: `응답했어요. ${who}에게 DM을 보냈고 공개 답글도 달았어요.` };
     case "failed": {
       // A refusal OwnChats has no words for: show Meta's own, which the activity log kept.
       const known = row.reason && row.reason !== "Meta refused" && row.reason !== "error" ? row.reason : null;
@@ -532,12 +532,12 @@ export async function answerOutcome(ctx: Ctx, commentId: string): Promise<{ ok: 
             .prepare("SELECT detail FROM activity WHERE comment_id = ? AND kind = 'private_reply' AND outcome = 'failed' ORDER BY at DESC, id DESC LIMIT 1")
             .bind(commentId)
             .first<{ detail: string | null }>();
-      const why = known ?? (said?.detail ? `Meta said "${said.detail}"` : "Meta gave no reason");
-      return { ok: false, text: `The DM to ${who} did not go out: ${why}. Nothing was sent.` };
+      const why = known ?? (said?.detail ? `Meta 메시지: "${said.detail}"` : "Meta가 이유를 알려 주지 않았어요");
+      return { ok: false, text: `${who}에게 DM이 나가지 않았어요: ${why}. 아무것도 보내지 않았어요.` };
     }
     case "skipped":
-      return { ok: false, text: `Not answered: ${row.reason ?? "no reason given"}.` };
+      return { ok: false, text: `응답하지 않음: ${row.reason ?? "이유 없음"}.` };
     default:
-      return { ok: true, text: `On its way: ${row.reason ?? "it goes out within a minute"}.` };
+      return { ok: true, text: `보내는 중: ${row.reason ?? "1분 안에 나가요"}.` };
   }
 }

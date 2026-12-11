@@ -100,7 +100,7 @@ describe("finding a campaign from another app", () => {
     expect(to).toBe("/dashboard?video=SF-4#campaigns");
     const page = await list(to!);
     expect(rows(page).sort()).toEqual([a, b].sort());
-    expect(page).toContain(`2 campaigns for <span class="u-id">SF-4</span> · <a href="/dashboard">Show all</a>`);
+    expect(page).toContain(`<span class="u-id">SF-4</span>: 캠페인 2개 · <a href="/dashboard">전체 보기</a>`);
   });
 
   it("says so when nothing matches", async () => {
@@ -108,7 +108,7 @@ describe("finding a campaign from another app", () => {
     expect(await find("guide=notes-pack")).toBe("/dashboard?guide=notes-pack#campaigns");
     const page = await list("/dashboard?guide=notes-pack");
     expect(rows(page)).toEqual([]);
-    expect(page).toContain("No campaign for guide notes-pack");
+    expect(page).toContain("가이드 notes-pack에 해당하는 캠페인 없음");
   });
 
   it("finds no guide without the configuration, and sends bad input to the plain list", async () => {
@@ -132,11 +132,11 @@ describe("finding a campaign from another app", () => {
     it("shows both buttons on their own line under the head's buttons, in the switcher's order, opening in the same tab", async () => {
       const id = await w.campaign({ name: "Notes", videoId: "SF-4", links: guideLink("notes-pack") });
       const h = await head(id);
-      expect(h).toContain(`<a class="button" href="https://videos.example/videos/SF-4">Open in Video Place ›</a>`);
-      expect(h).toContain(`<a class="button" href="https://guides.example/guides/view?g=notes-pack">Open in Guide Place ›</a>`);
+      expect(h).toContain(`<a class="button" href="https://videos.example/videos/SF-4">Video Place에서 열기 ›</a>`);
+      expect(h).toContain(`<a class="button" href="https://guides.example/guides/view?g=notes-pack">Guide Place에서 열기 ›</a>`);
       expect(h).not.toContain("target=");
       const below = /<div class="u-btns u-below">(.*?)<\/div>/s.exec(h)?.[1] ?? "";
-      expect([...below.matchAll(/Open in ([^<]*) ›/g)].map((m) => m[1])).toEqual(["Video Place", "Guide Place"]);
+      expect([...below.matchAll(/>([^<>]*)에서 열기 ›/g)].map((m) => m[1])).toEqual(["Video Place", "Guide Place"]);
       expect(/<div class="u-btns">(.*?)<\/div>/s.exec(h)?.[1]).not.toContain("Open in");
     });
 
