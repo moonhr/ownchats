@@ -1,176 +1,180 @@
 # OwnChats
 
-Your own Instagram comment-to-DM bot. Someone comments a keyword on your Reel, and OwnChats replies under the comment and sends them a DM with your link. It can ask for their email first. It runs free on your own Cloudflare account, so there is no per-contact pricing and the leads are yours.
+나만의 인스타그램 댓글→DM 봇이에요. 누가 내 릴스에 키워드를 댓글로 달면, OwnChats가 그 댓글에 답글을 달고 내 링크를 DM으로 보내요. 링크를 보내기 전에 이메일을 먼저 물어볼 수도 있어요. 내 Cloudflare 계정에서 무료로 돌아가기 때문에 연락처 수에 따른 요금이 없고, 모은 리드도 전부 내 것이에요.
 
-I built this for my own Instagram account and I'm sharing it as-is. Take it, change it, run it. I don't promise support.
+원작자가 자기 인스타그램 계정에 쓰려고 만든 것을 있는 그대로 공유한 프로젝트예요. 가져가서 바꾸고 마음껏 쓰면 돼요. 지원은 약속하지 않아요.
 
-**Status: v0, built in public.** It has answered real comments and DMs on my Instagram account since 2026-11-04. It has only run on one account so far (see [What's proven so far](#whats-proven-so-far)), so treat it as an early version.
+**상태: v0, 공개 개발 중.** 2026-11-04부터 원작자의 인스타그램 계정에서 실제 댓글과 DM에 답하고 있어요. 아직 한 계정에서만 돌려 봤으니([지금까지 확인된 것](#지금까지-확인된-것) 참고) 초기 버전으로 생각해 주세요.
 
-## What it does
+> 이 저장소는 [psabbagh/ownchats](https://github.com/psabbagh/ownchats)를 복사한 것이고, 대시보드와 이 README를 한국어로 옮겼어요. `docs/` 폴더의 문서는 원문(영어) 그대로예요.
 
-- **Keyword, then link.** Someone comments AGENTS on your Reel. OwnChats replies under the comment ("Sent! Check your DMs") and sends a DM with the link, or with a "Send me the link" button whose tap sends it.
-- **Email, three ways, per campaign:**
-  - **Link only.**
-  - **Link plus optional email:** the link comes right away, and once they open it, a message invites them to reply with their email. An email reply is saved; anything else is left alone.
-  - **Email first:** it asks for their email and says what they'll get. A valid email is saved and the link goes out. Anything else gets one re-ask, then the link goes out anyway, so nobody leaves empty-handed.
-- **Follow check, per campaign.** After the tap, OwnChats asks Instagram whether the person follows you. If not, they get "Follow me first" with an "I'm following" button, then one more ask, then the link either way, so nobody who commented leaves empty-handed. If Instagram doesn't answer, the link goes out. Off by default and not recommended: [Meta's spam policy](https://transparency.meta.com/policies/community-standards/spam/) doesn't allow requiring people to follow you to get access to specific content, so it can put your account at risk.
-- **Follow gate, account-wide.** No link until the person follows, tried on half of the people or on everyone, with five asks in your words and a recheck that sends the link to anyone who followed and didn't tap again. Settings compares the halves: who followed, who got the link, clicked it and gave their email, and who ended with neither. Off by default and not recommended, for the same [Meta spam policy](https://transparency.meta.com/policies/community-standards/spam/) reason as the follow check.
-- **Every word is yours.** Each campaign's public replies, DMs, button labels, links (up to three) and consent wording are editable, with defaults that work as they are. Write `{name}` to greet people by name.
-- **DM keyword.** Someone sends AGENTS by DM (for example, their comment is older than a week) and gets the same flow. Off by default; switch it on per campaign.
-- **One post, the next post, or all posts.** Arm a campaign on one Reel, or on the next post you publish: set it up before you post, and within a minute of posting it attaches itself to the new Reel whose caption says "Comment" and your keyword, and answers the comments that came in first. Or arm it on all your posts. A campaign on one post can also answer every comment, keyword or not.
-- **Varied public replies**, picked at random and never the same twice in a row, so identical replies on a busy post don't get your comments limited.
-- **A dashboard** with your campaigns, your leads and an activity log. The campaigns page opens with what needs you, and each campaign has an on/off switch, in the list and on its own page. Each campaign shows every comment on its post, with links to open it on Instagram, and why it did or didn't get a DM, and how many people tapped, gave their email, got the link and clicked it. It also shows the post's views, reach, likes, shares and saves from Instagram, and what share of the views led to a DM.
-- **Link clicks:** each person gets their own link through your OwnChats address, which sends them on to yours, so each campaign counts who clicked. Only a person's first click counts, link previews don't, and the link names nobody. Mark your own phone or browser once and the links you tap yourself don't count.
-- **No second email ask, if you want:** when your link leads to a page with its own email box, the optional ask in the DM can wait a few minutes and be skipped for someone who signed up there. Off unless you set it up, and your page and a service of yours have to do their part.
-- **Your leads where you work:** CSV download, a live Google Sheet with one formula, a read-only JSON API for your own tools, and a signed webhook that sends each new email to your email tool (directly, or through Zapier, Make or a small script), with a button to send a test lead.
+## 하는 일
 
-## What you need
+- **키워드를 달면 링크가 가요.** 누가 내 릴스에 AGENTS라고 댓글을 달면, OwnChats가 댓글에 답글("보냈어요! DM 확인해 주세요")을 달고 링크가 담긴 DM을 보내요. 아니면 "링크 보내 주세요" 버튼이 담긴 DM을 보내고, 버튼을 누르면 링크가 가요.
+- **이메일은 캠페인마다 세 가지 방식 중 고를 수 있어요.**
+  - **링크만 보내기.**
+  - **링크와 선택형 이메일:** 링크가 바로 가고, 링크를 열면 이메일을 답장으로 보내 달라는 메시지가 가요. 이메일로 답하면 저장하고, 다른 답은 그냥 둬요.
+  - **이메일 먼저:** 이메일을 먼저 물어보면서 무엇을 받게 되는지 알려 줘요. 올바른 이메일이면 저장하고 링크를 보내요. 다른 답이면 한 번 더 묻고, 그래도 링크는 보내요. 댓글 단 사람이 빈손으로 돌아가는 일은 없어요.
+- **팔로우 확인 (캠페인마다).** 버튼을 누르면 OwnChats가 그 사람이 나를 팔로우하는지 인스타그램에 물어봐요. 팔로우하지 않았으면 "먼저 팔로우해 주세요"와 "팔로우했어요" 버튼을 보내고, 한 번 더 물은 뒤 어느 쪽이든 링크를 보내요. 인스타그램이 답하지 않으면 링크가 가요. 기본값은 꺼짐이고 권장하지 않아요. [Meta의 스팸 정책](https://transparency.meta.com/policies/community-standards/spam/)은 특정 콘텐츠를 주는 조건으로 팔로우를 요구하는 것을 허용하지 않아서, 계정이 위험해질 수 있어요.
+- **팔로우 게이트 (계정 전체).** 팔로우하기 전까지는 링크를 보내지 않아요. 절반에게만 시험하거나 모두에게 적용할 수 있고, 내가 쓴 문구로 다섯 번까지 묻고, 팔로우했는데 버튼을 다시 누르지 않은 사람에게도 다시 확인해서 링크를 보내요. 설정 화면에서 두 그룹을 비교해요: 누가 팔로우했는지, 링크를 받았는지, 클릭했는지, 이메일을 남겼는지, 둘 다 안 했는지. 팔로우 확인과 같은 [Meta 스팸 정책](https://transparency.meta.com/policies/community-standards/spam/) 이유로 기본값은 꺼짐이고 권장하지 않아요.
+- **모든 문구를 내가 정해요.** 캠페인마다 공개 답글, DM, 버튼 이름, 링크(최대 3개), 동의 문구를 바꿀 수 있고, 바꾸지 않아도 바로 쓸 수 있는 기본 문구가 있어요. `{name}`이라고 쓰면 상대 이름을 넣어 인사해요.
+- **DM 키워드.** 누가 AGENTS를 DM으로 보내도(예를 들어 댓글이 일주일보다 오래됐을 때) 같은 흐름이 진행돼요. 기본값은 꺼짐이고 캠페인마다 켤 수 있어요.
+- **게시물 하나, 다음 게시물, 또는 모든 게시물.** 캠페인을 릴스 하나에 걸 수도 있고, 다음에 올릴 게시물에 미리 걸 수도 있어요. 미리 걸어 두면 게시 후 1분 안에, 캡션에 "Comment"와 내 키워드가 있는 새 릴스에 저절로 붙고 그 사이 들어온 댓글에도 답해요. 모든 게시물에 걸 수도 있어요. 게시물 하나에 건 캠페인은 키워드와 상관없이 모든 댓글에 답하게 할 수도 있어요.
+- **다양한 공개 답글.** 무작위로 골라 같은 답글이 연달아 나가지 않게 해요. 댓글이 많은 게시물에 똑같은 답글이 쌓여 댓글이 제한되는 일을 막아요.
+- **대시보드**에서 캠페인, 리드, 활동 기록을 볼 수 있어요. 캠페인 페이지는 내가 확인해야 할 것부터 보여 주고, 캠페인마다 목록과 상세 페이지에 켜기/끄기 스위치가 있어요. 캠페인마다 게시물의 모든 댓글과 인스타그램에서 여는 링크, DM을 받았거나 받지 않은 이유, 버튼을 누르고 이메일을 남기고 링크를 받고 클릭한 사람 수를 보여 줘요. 인스타그램에서 가져온 게시물의 조회수, 도달, 좋아요, 공유, 저장 수와 조회 중 DM으로 이어진 비율도 보여 줘요.
+- **링크 클릭:** 사람마다 내 OwnChats 주소를 거치는 개인 링크를 받고, 그 링크가 내 링크로 넘겨 줘요. 그래서 캠페인마다 누가 클릭했는지 셀 수 있어요. 한 사람의 첫 클릭만 세고, 링크 미리보기는 세지 않으며, 링크에는 누구의 이름도 들어가지 않아요. 내 휴대폰이나 브라우저를 한 번 표시해 두면 내가 누른 링크는 세지 않아요.
+- **이메일을 두 번 묻지 않게 할 수도 있어요:** 링크가 이메일 입력칸이 있는 페이지로 이어진다면, DM의 선택형 이메일 질문을 몇 분 기다렸다가 그 페이지에서 이미 가입한 사람에게는 건너뛸 수 있어요. 직접 설정해야만 켜지고, 내 페이지와 내 서비스도 각자 할 일이 있어요.
+- **리드를 일하는 곳으로:** CSV 다운로드, 수식 하나로 연결되는 실시간 구글 시트, 내 도구를 위한 읽기 전용 JSON API, 새 이메일을 내 이메일 도구로 보내는 서명된 웹훅(직접 또는 Zapier, Make, 간단한 스크립트를 거쳐서)이 있고, 테스트 리드를 보내는 버튼도 있어요.
 
-- An Instagram **Creator** or **Business** account, set to public
-- A Facebook account, to create a free Meta developer account and a free Meta business portfolio of your own (not your employer's)
-- A free **GitHub** account and a free **Cloudflare** account
-- A second Instagram account to test with (a friend's works)
-- About an hour, most of it in Meta's dashboard
+## 필요한 것
 
-You don't need a domain, a server, or to write any code.
+- 공개로 설정된 인스타그램 **크리에이터** 또는 **비즈니스** 계정
+- 무료 Meta 개발자 계정과 무료 Meta 비즈니스 포트폴리오(회사 것이 아닌 내 것)를 만들 Facebook 계정
+- 무료 **GitHub** 계정과 무료 **Cloudflare** 계정
+- 테스트용 두 번째 인스타그램 계정(친구 계정도 돼요)
+- 한 시간 정도. 대부분 Meta 대시보드에서 보내는 시간이에요.
 
-## Set it up
+도메인, 서버, 코딩은 필요 없어요.
 
-### 1. Deploy
+## 설치하기
+
+### 1. 배포
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/psabbagh/ownchats)
 
-Click the button and sign in to GitHub and Cloudflare (create the accounts if you need to). Cloudflare copies OwnChats into your GitHub, creates its database, and deploys it.
+버튼을 누르고 GitHub와 Cloudflare에 로그인하세요(계정이 없으면 만드세요). Cloudflare가 OwnChats를 내 GitHub에 복사하고, 데이터베이스를 만들고, 배포해요.
 
-It asks for one thing, **ADMIN_PASSWORD**: choose a long password and save it in your password manager. It protects your dashboard and your leads.
+딱 하나, **ADMIN_PASSWORD**를 물어봐요. 긴 비밀번호를 정해서 비밀번호 관리자에 저장해 두세요. 대시보드와 리드를 지켜 주는 비밀번호예요.
 
-When it's done, Cloudflare shows your OwnChats address, something like `https://ownchats.yourname.workers.dev`.
+끝나면 Cloudflare가 `https://ownchats.yourname.workers.dev` 같은 내 OwnChats 주소를 보여 줘요.
 
-### 2. Follow the checklist
+### 2. 체크리스트 따라가기
 
-Open your OwnChats address and sign in with your password. You land on **/setup**, a checklist that checks itself. For each step it shows the exact value to paste into Meta's dashboard, with a copy button, and turns green once the step really works:
+내 OwnChats 주소를 열고 비밀번호로 로그인하세요. **/setup** 체크리스트가 나와요. 스스로 확인하는 체크리스트라, 단계마다 Meta 대시보드에 붙여 넣을 값을 복사 버튼과 함께 보여 주고, 그 단계가 실제로 작동하면 초록색으로 바뀌어요.
 
-1. Prepare your Instagram account (Creator or Business, public, "Allow access to messages" on)
-2. Create a Meta business portfolio
-3. Create your Meta app ("Manage messaging & content on Instagram") and paste its App ID, App secret and Configuration ID
-4. Connect Instagram
-5. Turn on webhooks
-6. Publish the app (OwnChats serves the privacy, terms and data-deletion pages Meta asks for)
-7. Test with a second account: comment OWNCHATS on any post and watch the reply, the DM, the tap, the email and the link arrive
-8. Create your first campaign
+1. 인스타그램 계정 준비(크리에이터 또는 비즈니스, 공개, "메시지 액세스 허용" 켜기)
+2. Meta 비즈니스 포트폴리오 만들기
+3. Meta 앱 만들기("Instagram에서 메시지 및 콘텐츠 관리")와 앱 ID, 앱 시크릿, 구성 ID 붙여 넣기
+4. 인스타그램 연결
+5. 웹훅 켜기
+6. 앱 게시(Meta가 요구하는 개인정보처리방침, 이용약관, 데이터 삭제 페이지는 OwnChats가 제공해요)
+7. 두 번째 계정으로 테스트: 아무 게시물에 OWNCHATS라고 댓글을 달고 답글, DM, 버튼, 이메일, 링크가 오는지 보기
+8. 첫 캠페인 만들기
 
-### Or: set it up with an AI agent
+### 또는: AI 에이전트와 함께 설치하기
 
-[docs/guide-for-ai-agents.md](docs/guide-for-ai-agents.md) is written for an AI agent to follow: what Meta's screens actually showed during the first real setup, the problems we hit and how we fixed them, how to diagnose a missed comment, and how to update your copy. If you use Claude Code, Codex or another agent that can use a browser, paste this:
+[docs/guide-for-ai-agents.md](docs/guide-for-ai-agents.md)는 AI 에이전트가 따라 하도록 쓴 문서예요(영어). 처음 실제로 설치할 때 Meta 화면이 어땠는지, 어떤 문제를 만났고 어떻게 고쳤는지, 놓친 댓글을 진단하는 방법, 내 복사본을 업데이트하는 방법이 들어 있어요. Claude Code, Codex 같은 브라우저를 쓸 수 있는 에이전트를 쓴다면 아래를 붙여 넣으세요.
 
 ```text
-I want to set up OwnChats, an Instagram comment-to-DM bot, from
-https://github.com/psabbagh/ownchats. First read docs/guide-for-ai-agents.md,
-then the README and docs/design.md, and follow the guide's ground rules.
-Walk me through it one step at a time: the Deploy to Cloudflare button, then
-every step of the /setup checklist on my OwnChats address, including Meta's
-developer dashboard. Tell me exactly where to click and what to paste. I type
-every password, app secret and token myself. If a screen doesn't match what
-the guide or the checklist says, tell me what you see and we'll work it out.
-At the end, help me run the test with my second account.
+OwnChats라는 인스타그램 댓글→DM 봇을
+https://github.com/psabbagh/ownchats 에서 설치하고 싶어. 먼저
+docs/guide-for-ai-agents.md를 읽고, 그다음 README와 docs/design.md를 읽고,
+가이드의 기본 규칙을 따라 줘. 한 단계씩 안내해 줘: Deploy to Cloudflare
+버튼, 그다음 내 OwnChats 주소의 /setup 체크리스트 모든 단계, Meta 개발자
+대시보드까지. 어디를 누르고 무엇을 붙여 넣을지 정확히 알려 줘. 비밀번호,
+앱 시크릿, 토큰은 전부 내가 직접 입력해. 화면이 가이드나 체크리스트와
+다르면 보이는 내용을 말해 주고 같이 정하자. 마지막에는 두 번째 계정으로
+테스트하는 것까지 도와줘.
 ```
 
-## Using it
+## 사용하기
 
-- **Campaigns:** in the dashboard, New campaign. Start from a DM with the link, or a DM with a button whose tap brings the link and asks for their email. Pick the keyword (add extra spellings with commas), the post (one post, the next post you publish, or all posts), and the link. Then adjust any of the wording if you like: the public replies, the first DM and its button, the email mode and its messages.
-- **Only one tool per Reel.** Instagram allows one private reply per comment. If ManyChat or another tool also answers a Reel, the second one fails. Move a Reel to OwnChats by turning it off in the other tool first. While the other tool's Instagram channel stays connected, it can keep the DM threads to itself, so button taps and DMs may not reach OwnChats; the [guide](docs/guide-for-ai-agents.md#moving-from-manychat-or-another-tool) explains how to switch it off.
-- **Leads:** the Leads page lists every email with the wording the person agreed to and when. Download a CSV there.
-- **The email question's wording:** the default lines say what people get and that they can unsubscribe. They don't name you or link your address: the DM comes from your own account, and the button under the thank-you opens your privacy page, which shows your name and mailing address (Settings, "You, on the privacy page"; a PO box works). Canada's anti-spam law (CASL) asks for the name and address when you ask for the email, so add them to the wording if you want to follow it to the letter. **Check the rules where you and your audience live, and adjust the wording to fit**: the EU's GDPR, the UK's PECR, the US CAN-SPAM Act and others differ.
-- **Sending emails to your email tool:** Settings, Lead webhook. Enter the address your tool (or Zapier, Make, or your own script) receives webhooks at and a signing secret, then **Send a test lead** to your own address and check the email arrives. Each new email is sent with the campaign's optional **email tag** (campaign form, Email section), so your tool can start the right sequence, and with the person's link and its optional title (campaign form, Link section), so the email can deliver it by name; failed deliveries are retried for about a day, and deleting someone's data tells your tool too. The format and how to check the signature are in [docs/lead-webhook.md](docs/lead-webhook.md).
-- **Alerts on your phone:** Settings, Alerts. Install the free ntfy app, subscribe to a topic with a long random name, paste `https://ntfy.sh/<that name>` as the alert URL and press **Send a test alert**. A Slack or Discord webhook URL works too, or JSON for your own tools. OwnChats tells you when Meta blocks your app, when comments or button taps stop arriving from Meta, a webhook field gets unsubscribed, Meta's webhooks are refused, the Instagram token stops working, people wait over half an hour on a DM Instagram refused or only you can send it now, a post goes up with no campaign, or DMs fail in a burst: one message when it starts and one when it's fixed, a reminder at most every 12 hours, never more than 10 a day. Add a **heartbeat URL** from a service such as healthchecks.io (period 10 minutes) to hear when OwnChats stops answering comments, even when it can't report it itself: it visits that address only after a run has answered the comments waiting.
-- **Your own default wording:** Settings, Defaults for new campaigns. Set the message with the link, the link button's label, the email ask, the thank-you and its button once, and every new campaign starts with them, in the dashboard and through the API. Anything left empty uses OwnChats' own.
-- **Link clicks:** on by default; switch them off under Settings, Link clicks, to send links as they are.
-- **Signup check:** Settings, Signup check, for a link that leads to a page with its own email box. Set the check address of your service and how long the ask waits after the first open (1 to 60 minutes, 10 by default). It needs the lead webhook's signing secret and link clicks on, and works on campaigns with the optional email ask. While on, those links reach your page with a random `oc_ref` code, which your page passes on with the signup; OwnChats asks the address whether that code signed up, and asks for the email only if it didn't, or if the address doesn't answer. What your page and service need to do is in [docs/lead-webhook.md](docs/lead-webhook.md#signup-check).
-- **Your own devices:** a link you tap in a DM you sent counts as the recipient's click and can send them the email ask. Settings, Your own devices, gives a secret link; open it in each browser you tap links in (on a phone, inside Instagram, by sending it in a DM to a second account of yours and tapping it there). Taps from that browser then count nothing and send no email ask, so test your campaigns from one that isn't marked.
-- **Your own accounts:** list the Instagram accounts you test with under Settings, Your own accounts. They get DMs, the follow gate and the email ask like anyone else, and OwnChats leaves them out of its counts: campaign numbers and results, the follow gate table and the API's counts, including what they did before you listed them. Activity, comments, leads and failures still show them, in the API too, and the lead webhook still receives their emails.
-- **Time zone:** Settings, Time zone. Pages show times in UTC until you pick yours.
-- **Google Sheets:** Settings, Create link, then paste the `=IMPORTDATA("...")` formula it shows into cell A1 of a sheet. It refreshes about once an hour. Anyone with the link can read your leads, so you can regenerate or turn it off at any time.
-- **API:** Settings, Create token. Then `GET /api/campaigns` (with each campaign's counts, clicks included), `/api/leads`, `/api/activity`, `/api/posts` (your posts from the last 90 days with Instagram's numbers, reposts included, and each Reel's average watch time and skip rate), `/api/account` (your follower count), `/api/account/days` (your reach, split by followers and non-followers, and your follows and unfollows, day by day) `/api/stats` and `/api/health` (the owner alerts open now, in words, for a watcher outside OwnChats) with `Authorization: Bearer <token>`. `GET /api` lists them. A campaign's number is never given to another campaign, nor a lead's `id` to another lead; a negative `campaign_id` marks a deleted campaign whose number was given again before the 2026-11-30 update. That token only reads. A separate **API write token** (Settings) lets a tool or agent set up the campaign for your next post from its caption, so the keyword can't differ from the caption, and later rename it, change its link (to tag a shared guide link with the video it was sent for), or add the spellings it should also answer (SET UP for SETUP), and, once the post is up, have OwnChats look for it at once (`POST /api/posts/check`) rather than within 10 minutes, or attach the campaign to the post it names, whatever the caption says: see [docs/campaign-api.md](docs/campaign-api.md). It can also send a test lead to the lead webhook, with `POST /api/test-lead` ([docs/lead-webhook.md](docs/lead-webhook.md#send-a-test-lead-through-the-api)).
-- **Someone asks for their data to be deleted:** Leads, "Delete someone's data", enter their username, then Find their data. It shows what OwnChats stores about them; Delete their data removes it.
+- **캠페인:** 대시보드에서 새 캠페인을 누르세요. 링크가 담긴 DM으로 시작하거나, 버튼을 누르면 링크가 가고 이메일을 묻는 DM으로 시작할 수 있어요. 키워드(쉼표로 다른 표기도 추가), 게시물(게시물 하나, 다음에 올릴 게시물, 모든 게시물), 링크를 고르세요. 원하면 공개 답글, 첫 DM과 버튼, 이메일 방식과 메시지 문구도 고칠 수 있어요.
+- **릴스 하나에는 도구 하나만.** 인스타그램은 댓글 하나에 비공개 답장을 한 번만 허용해요. ManyChat 같은 다른 도구도 같은 릴스에 답하면 두 번째 도구는 실패해요. 릴스를 OwnChats로 옮기려면 먼저 다른 도구에서 꺼 주세요. 다른 도구의 인스타그램 채널이 연결된 동안에는 그 도구가 DM 대화를 가져갈 수 있어서, 버튼 누름과 DM이 OwnChats에 오지 않을 수 있어요. 끄는 방법은 [가이드](docs/guide-for-ai-agents.md#moving-from-manychat-or-another-tool)에 있어요.
+- **리드:** 리드 페이지에 모든 이메일이 그 사람이 동의한 문구, 시간과 함께 나와요. 거기서 CSV로 내려받을 수 있어요.
+- **이메일 질문 문구:** 기본 문구는 무엇을 받게 되는지와 언제든 구독을 해지할 수 있다는 것을 알려 줘요. 내 이름이나 주소는 넣지 않아요. DM이 내 계정에서 가고, 감사 메시지 아래 버튼이 내 이름과 우편 주소가 적힌 개인정보처리방침 페이지를 열기 때문이에요(설정, "개인정보처리방침에 표시할 나"; 사서함도 돼요). 캐나다 스팸방지법(CASL)은 이메일을 물을 때 이름과 주소를 밝히라고 하니, 그대로 지키고 싶다면 문구에 넣으세요. **나와 내 팔로워가 사는 곳의 규칙을 확인하고 문구를 맞춰 주세요.** EU의 GDPR, 영국의 PECR, 미국의 CAN-SPAM 법 등은 서로 달라요. 한국에서는 정보통신망법과 개인정보 보호법을 확인하세요.
+- **이메일을 내 이메일 도구로 보내기:** 설정, 리드 웹훅. 내 도구(또는 Zapier, Make, 직접 만든 스크립트)가 웹훅을 받는 주소와 서명 비밀값을 넣고, **테스트 리드 보내기**로 내 주소에 보내 이메일이 도착하는지 확인하세요. 새 이메일마다 캠페인의 선택 항목인 **이메일 태그**(캠페인 폼, 이메일 부분)가 함께 가서 내 도구가 맞는 시퀀스를 시작할 수 있고, 그 사람의 링크와 선택 항목인 링크 제목(캠페인 폼, 링크 부분)도 함께 가서 이메일에서 이름으로 안내할 수 있어요. 실패한 전송은 하루쯤 다시 시도하고, 누군가의 데이터를 삭제하면 내 도구에도 알려요. 형식과 서명 확인 방법은 [docs/lead-webhook.md](docs/lead-webhook.md)에 있어요.
+- **휴대폰으로 받는 알림:** 설정, 알림. 무료 ntfy 앱을 설치하고, 길고 무작위인 이름의 토픽을 구독한 뒤, 알림 URL에 `https://ntfy.sh/<그 이름>`을 넣고 **테스트 알림 보내기**를 누르세요. Slack이나 Discord 웹훅 URL도 되고, 내 도구용 JSON도 돼요. OwnChats는 이럴 때 알려 줘요: Meta가 내 앱을 막았을 때, Meta에서 댓글이나 버튼 누름이 더 이상 오지 않을 때, 웹훅 항목 구독이 풀렸을 때, Meta의 웹훅이 거절될 때, 인스타그램 토큰이 작동하지 않을 때, 인스타그램이 거절했거나 이제 나만 보낼 수 있는 DM을 30분 넘게 기다리는 사람이 있을 때, 캠페인 없는 게시물이 올라왔을 때, DM 실패가 몰려서 생길 때. 시작될 때 한 번, 고쳐졌을 때 한 번 알리고, 다시 알림은 12시간에 한 번까지, 하루 최대 10개예요. healthchecks.io 같은 서비스의 **하트비트 URL**(주기 10분)을 넣으면, OwnChats가 스스로 알리지 못하는 상황에서도 댓글에 답하지 않게 된 것을 알 수 있어요. 기다리던 댓글에 답한 실행이 끝난 뒤에만 그 주소를 방문해요.
+- **새 캠페인의 기본 문구:** 설정, 새 캠페인 기본값. 링크 메시지, 링크 버튼 이름, 이메일 질문, 감사 메시지와 버튼을 한 번 정해 두면, 대시보드와 API에서 만드는 새 캠페인이 모두 그 문구로 시작해요. 비워 둔 칸은 OwnChats 기본 문구를 써요.
+- **링크 클릭:** 기본값은 켜짐이에요. 링크를 그대로 보내고 싶으면 설정, 링크 클릭에서 끄세요.
+- **가입 확인:** 설정, 가입 확인. 이메일 입력칸이 있는 페이지로 가는 링크에 써요. 내 서비스의 확인 주소와, 링크를 처음 연 뒤 질문을 얼마나 기다릴지(1~60분, 기본 10분)를 정하세요. 리드 웹훅의 서명 비밀값과 링크 클릭 켜짐이 필요하고, 선택형 이메일 질문을 쓰는 캠페인에서 작동해요. 켜 두면 링크가 무작위 `oc_ref` 코드를 달고 내 페이지에 도착하고, 내 페이지는 가입할 때 그 코드를 함께 넘겨요. OwnChats는 그 주소에 이 코드로 가입했는지 묻고, 가입하지 않았거나 주소가 답하지 않을 때만 이메일을 물어요. 내 페이지와 서비스가 할 일은 [docs/lead-webhook.md](docs/lead-webhook.md#signup-check)에 있어요.
+- **내 기기:** 내가 보낸 DM 속 링크를 내가 누르면 받는 사람의 클릭으로 세고, 이메일 질문이 나갈 수 있어요. 설정, 내 기기에서 비밀 링크를 받아, 링크를 누르는 모든 브라우저에서 한 번씩 여세요(휴대폰이라면 인스타그램 안에서: 내 두 번째 계정에 DM으로 보내서 거기서 누르세요). 그러면 그 브라우저에서 누른 것은 세지 않고 이메일 질문도 보내지 않아요. 그래서 캠페인 테스트는 표시하지 않은 브라우저로 해야 해요.
+- **내 계정:** 테스트에 쓰는 인스타그램 계정을 설정, 내 계정에 적어 두세요. 그 계정도 다른 사람처럼 DM, 팔로우 게이트, 이메일 질문을 받지만, OwnChats의 숫자에서는 빠져요: 캠페인 숫자와 결과, 팔로우 게이트 표, API의 숫자에서, 적어 두기 전에 한 것까지 빠져요. 활동, 댓글, 리드, 실패 기록에는 계속 나오고(API에서도), 리드 웹훅도 그 계정의 이메일을 계속 받아요.
+- **시간대:** 설정, 시간대. 시간대를 고르기 전까지는 UTC로 보여요.
+- **구글 시트:** 설정, 링크 만들기를 누르고, 보이는 `=IMPORTDATA("...")` 수식을 시트의 A1 칸에 붙여 넣으세요. 한 시간에 한 번쯤 새로 고쳐져요. 링크가 있는 사람은 누구나 리드를 볼 수 있으니, 언제든 새로 만들거나 끌 수 있어요.
+- **API:** 설정, 토큰 만들기. 그다음 `Authorization: Bearer <token>`으로 `GET /api/campaigns`(캠페인별 숫자와 클릭 포함), `/api/leads`, `/api/activity`, `/api/posts`(최근 90일 게시물과 인스타그램 숫자, 리포스트 포함, 릴스별 평균 시청 시간과 건너뛰기 비율), `/api/account`(내 팔로워 수), `/api/account/days`(날짜별 도달을 팔로워와 비팔로워로 나눈 것, 날짜별 팔로우와 언팔로우), `/api/stats`, `/api/health`(지금 열려 있는 관리자 알림을 문장으로, OwnChats 밖의 감시 도구용)를 부르세요. `GET /api`가 목록을 보여 줘요. 캠페인 번호는 다른 캠페인에 다시 쓰이지 않고, 리드의 `id`도 다른 리드에 다시 쓰이지 않아요. 음수 `campaign_id`는 2026-11-30 업데이트 전에 번호가 다시 쓰인, 삭제된 캠페인을 뜻해요. 이 토큰은 읽기만 해요. 따로 있는 **API 쓰기 토큰**(설정)을 쓰면 도구나 에이전트가 다음 게시물의 캡션으로 캠페인을 만들 수 있어서 키워드가 캡션과 달라질 일이 없어요. 나중에 이름을 바꾸거나, 링크를 바꾸거나(공유 가이드 링크에 어떤 영상에서 보냈는지 태그 달기), 추가로 답할 표기(SETUP에 SET UP)를 더할 수 있어요. 게시물이 올라가면 10분 안이 아니라 바로 찾아보게 하거나(`POST /api/posts/check`), 캡션과 상관없이 지정한 게시물에 캠페인을 붙일 수도 있어요. [docs/campaign-api.md](docs/campaign-api.md)를 보세요. `POST /api/test-lead`로 리드 웹훅에 테스트 리드를 보낼 수도 있어요([docs/lead-webhook.md](docs/lead-webhook.md#send-a-test-lead-through-the-api)).
+- **누가 자기 데이터 삭제를 요청하면:** 리드, "누군가의 데이터 삭제"에서 사용자 이름을 넣고 데이터 찾기를 누르세요. OwnChats가 그 사람에 대해 저장한 것을 보여 주고, 데이터 삭제를 누르면 지워요.
 
-## Instagram's rules, which OwnChats follows
+## OwnChats가 지키는 인스타그램 규칙
 
-- One private reply per comment, within 7 days of the comment.
-- After that, more messages only once the person answers (the button tap counts), and only within 24 hours of their answer. OwnChats only ever replies to something the person just did.
-- At most 750 private replies an hour per account. OwnChats stays under 700 and queues the rest.
-- People who don't follow you get the DM in their message requests, so the default public replies say so.
-- Your own comments never trigger anything. Test from a second account.
-- There's no way to DM someone when they follow you: Meta has no such event for apps like this.
+- 댓글 하나에 비공개 답장은 한 번, 댓글이 달린 지 7일 안에만.
+- 그 뒤로는 상대가 답했을 때만(버튼 누름도 답으로 쳐요), 그 답으로부터 24시간 안에만 메시지를 더 보낼 수 있어요. OwnChats는 상대가 방금 한 행동에만 답해요.
+- 계정당 한 시간에 비공개 답장 최대 750개. OwnChats는 700개 아래로 지키고 나머지는 줄을 세워요.
+- 나를 팔로우하지 않는 사람에게는 DM이 메시지 요청함으로 가요. 그래서 기본 공개 답글이 그 얘기를 해 줘요.
+- 내 댓글로는 아무것도 작동하지 않아요. 두 번째 계정으로 테스트하세요.
+- 누가 나를 팔로우할 때 DM을 보내는 방법은 없어요. Meta가 이런 앱에 그런 이벤트를 주지 않아요.
 
-## What's proven so far
+## 지금까지 확인된 것
 
-The first real run, on my account on 2026-11-04, settled the question Meta's docs contradict themselves on. With the app published, on Standard Access, and without App Review or Business Verification:
+2026-11-04 원작자 계정에서 한 첫 실제 실행으로, Meta 문서끼리 말이 엇갈리던 부분이 정리됐어요. 앱을 게시하고 Standard Access 상태로, 앱 검수나 비즈니스 인증 없이:
 
-- Comments from strangers arrive within about a second, and they get the DM and the public reply.
-- The button in the first DM works.
-- Typed DMs arrive, so DM keywords and the email question work.
-- The email chain works end to end, through to the Leads page and Google Sheets.
+- 모르는 사람의 댓글이 1초 안팎으로 도착하고, 그 사람이 DM과 공개 답글을 받아요.
+- 첫 DM의 버튼이 작동해요.
+- 직접 쓴 DM이 도착해서, DM 키워드와 이메일 질문이 작동해요.
+- 이메일 흐름이 리드 페이지와 구글 시트까지 끝까지 작동해요.
 
-A test on 2026-11-07, from an account that didn't follow mine, settled the rest of the DM flow:
+2026-11-07 원작자 계정을 팔로우하지 않는 계정으로 한 테스트로 나머지 DM 흐름도 확인됐어요.
 
-- A tap on the "Send me the link" button reaches OwnChats, and so does a tap on "I'm following".
-- The follow check works: Instagram said the account didn't follow, then, after it followed, that it did.
+- "링크 보내 주세요" 버튼 누름과 "팔로우했어요" 버튼 누름이 OwnChats에 도착해요.
+- 팔로우 확인이 작동해요. 인스타그램이 처음엔 팔로우하지 않는다고 했다가, 팔로우한 뒤에는 한다고 답했어요.
 
-The [guide](docs/guide-for-ai-agents.md#whats-proven-so-far) has the details.
+자세한 내용은 [가이드](docs/guide-for-ai-agents.md#whats-proven-so-far)에 있어요.
 
-Meta changed how new apps connect in October 2026 ("Unified Login", which needs a business portfolio). OwnChats is built for that path; older guides for other tools are not.
+Meta는 2026년 10월에 새 앱이 연결되는 방식을 바꿨어요("통합 로그인", 비즈니스 포트폴리오가 필요해요). OwnChats는 이 방식에 맞춰 만들었고, 다른 도구의 예전 가이드는 맞지 않아요.
 
-## Updating your copy
+## 내 복사본 업데이트하기
 
-Your copy on GitHub is yours, and Cloudflare redeploys it each time it changes. The Deploy button makes it as a fresh copy with no shared history with this repository, so a plain `git pull` from here refuses to merge. To pull in fixes, you apply what changed here since your copy was made. The [guide](docs/guide-for-ai-agents.md#updating-a-copy) has the exact commands, tested on a real copy; you can also ask your AI agent to follow them.
+GitHub에 있는 내 복사본은 내 것이고, 바뀔 때마다 Cloudflare가 다시 배포해요. Deploy 버튼은 원본 저장소와 기록을 공유하지 않는 새 복사본을 만들기 때문에, 원본에서 그냥 `git pull`하면 병합을 거부해요. 수정 사항을 받으려면 내 복사본이 만들어진 뒤 원본에서 바뀐 것을 적용해야 해요. 실제 복사본으로 시험한 정확한 명령은 [가이드](docs/guide-for-ai-agents.md#updating-a-copy)에 있고, AI 에이전트에게 따라 하라고 해도 돼요.
 
-Database changes apply themselves on the next deploy.
+> 이 복사본은 대시보드와 README를 한국어로 바꿨기 때문에, 원본 업데이트를 받을 때 번역한 파일에서 충돌이 날 수 있어요.
 
-Set up before the 2026-11-11 update? Your campaigns keep their email wording, and their thank-you has no button. To use the shorter ask and the Privacy button under the thank-you, add your name and mailing address under Settings, then edit each campaign's email lines; a new campaign's form shows the new defaults to copy from. The email ask now follows the first open of the link on every campaign, with no change needed.
+데이터베이스 변경은 다음 배포 때 저절로 적용돼요.
 
-Want OwnChats to like the comments it answers? Add `instagram_manage_engagement` to your Meta login configuration, click Reconnect on `/setup`, then turn on **Like answered comments** in Settings. The [guide](docs/guide-for-ai-agents.md#liking-answered-comments) says more.
+2026-11-11 업데이트 전에 설치했다면? 캠페인의 이메일 문구는 그대로이고, 감사 메시지에 버튼이 없어요. 더 짧은 질문과 감사 메시지 아래 개인정보 버튼을 쓰려면, 설정에 내 이름과 우편 주소를 넣고 캠페인마다 이메일 문구를 고치세요. 새 캠페인 폼에 새 기본 문구가 나오니 거기서 복사하면 돼요. 이메일 질문은 이제 모든 캠페인에서 링크를 처음 연 뒤에 나가고, 따로 바꿀 것은 없어요.
 
-Set up before 2026-11-06? To see views on each campaign, add `instagram_manage_insights` to your Meta login configuration, then click Reconnect on `/setup`. The [guide](docs/guide-for-ai-agents.md#views-on-each-campaign) says where.
+OwnChats가 답한 댓글에 좋아요를 누르게 하고 싶다면? Meta 로그인 구성에 `instagram_manage_engagement`를 추가하고, `/setup`에서 다시 연결을 누른 뒤, 설정에서 **답한 댓글에 좋아요**를 켜세요. 자세한 건 [가이드](docs/guide-for-ai-agents.md#liking-answered-comments)에 있어요.
 
-## Signing in
+2026-11-06 전에 설치했다면? 캠페인마다 조회수를 보려면 Meta 로그인 구성에 `instagram_manage_insights`를 추가하고 `/setup`에서 다시 연결을 누르세요. 어디서 하는지는 [가이드](docs/guide-for-ai-agents.md#views-on-each-campaign)에 있어요.
 
-By default you sign in with `ADMIN_PASSWORD`. You can put the dashboard behind a Google sign-in (or any login Cloudflare offers) with Cloudflare Access instead, free for up to 50 users. OwnChats then has no password page: Cloudflare asks who you are, and OwnChats checks the token Cloudflare signed on every page (`Cf-Access-Jwt-Assertion`: signed with one of your team's keys, RS256, for your app, from your team, not expired). A page without a valid token answers 403, so the dashboard stays closed even if Access is switched off or a path is left out of it.
+## 로그인
 
-Some addresses must keep answering without anyone signing in. Each checks its own signature, key or token, so leaving them open changes nothing:
+기본으로는 `ADMIN_PASSWORD`로 로그인해요. 대신 Cloudflare Access로 대시보드 앞에 구글 로그인(또는 Cloudflare가 제공하는 다른 로그인)을 둘 수도 있고, 50명까지 무료예요. 그러면 OwnChats에는 비밀번호 페이지가 없어요. Cloudflare가 누구인지 묻고, OwnChats는 모든 페이지에서 Cloudflare가 서명한 토큰(`Cf-Access-Jwt-Assertion`: 내 팀의 키 중 하나로 RS256 서명, 내 앱용, 내 팀에서 발급, 만료되지 않음)을 확인해요. 올바른 토큰이 없는 페이지는 403으로 답하니, Access를 꺼 두거나 경로를 빠뜨려도 대시보드는 닫혀 있어요.
 
-| Path | Who calls it |
+어떤 주소는 로그인 없이도 계속 답해야 해요. 각자 자기 서명, 키, 토큰을 확인하니 열어 둬도 달라지는 건 없어요.
+
+| 경로 | 누가 부르나 |
 |---|---|
-| `/webhook` | Meta: comments and DMs, signed with your app secret |
-| `/go` | People tapping a link in a DM, and you marking your own browser (each link has a long random code) |
-| `/privacy`, `/terms`, `/data-deletion` | Meta's app review, and anyone reading them |
-| `/export` | Google Sheets (needs the export key in the address) |
-| `/api` | Your tools and agents (need a bearer token) |
-| `/health` | Uptime checks |
+| `/webhook` | Meta: 댓글과 DM, 내 앱 시크릿으로 서명됨 |
+| `/go` | DM 속 링크를 누르는 사람들, 그리고 내 브라우저를 표시하는 나(링크마다 긴 무작위 코드가 있음) |
+| `/privacy`, `/terms`, `/data-deletion` | Meta의 앱 검수, 그리고 읽으려는 누구나 |
+| `/export` | 구글 시트(주소에 내보내기 키 필요) |
+| `/api` | 내 도구와 에이전트(bearer 토큰 필요) |
+| `/health` | 가동 확인 서비스 |
 
-To set it up, in Cloudflare Zero Trust, Access, Applications:
+설정하려면 Cloudflare Zero Trust, Access, Applications에서:
 
-1. **First**, a Self-hosted app for the open paths, with a Bypass policy for everyone. Add one destination per path above on every address your OwnChats answers on: your custom domain if it has one, and its `workers.dev` address while `workers_dev` is on. A path covers everything below it.
-2. **Then** a Self-hosted app on those addresses with a policy that allows only your own email. The redirect a page now answers with names your team (`https://<team>.cloudflareaccess.com`) and, after `kid=`, the app's audience tag.
-3. Set `ACCESS_TEAM` to the team address and `ACCESS_AUD` to the audience tag under `vars` in `wrangler.jsonc`, and deploy. Sign out then goes through Access (`/cdn-cgi/access/logout`).
+1. **먼저** 열어 둘 경로용 Self-hosted 앱을 만들고, 모두에게 Bypass 정책을 주세요. OwnChats가 답하는 모든 주소마다 위 경로를 하나씩 대상으로 추가하세요: 사용자 지정 도메인이 있다면 그 도메인, `workers_dev`가 켜져 있는 동안에는 `workers.dev` 주소도요. 경로는 그 아래 전부를 포함해요.
+2. **그다음** 같은 주소들에 내 이메일만 허용하는 정책의 Self-hosted 앱을 만드세요. 이제 페이지가 답하는 리디렉션에 내 팀(`https://<team>.cloudflareaccess.com`)과 `kid=` 뒤에 앱의 audience 태그가 나와요.
+3. `wrangler.jsonc`의 `vars`에서 `ACCESS_TEAM`을 팀 주소로, `ACCESS_AUD`를 audience 태그로 정하고 배포하세요. 이제 로그아웃은 Access(`/cdn-cgi/access/logout`)를 거쳐요.
 
-Want the dashboard on an address of its own, say `chats.example.com`, while DM links and Meta keep using the one they know? Add it as a custom domain, add it to both Access apps (with the open paths too), and set `PUBLIC_URL` under `vars` to the public address. Otherwise OwnChats takes the address its pages are opened on as its own, and new DM links would follow the dashboard.
+DM 링크와 Meta는 원래 주소를 계속 쓰게 두고, 대시보드만 `chats.example.com` 같은 별도 주소에 두고 싶다면? 사용자 지정 도메인으로 추가하고, 두 Access 앱에 모두 넣고(열어 둘 경로도 함께), `vars`의 `PUBLIC_URL`을 공개 주소로 정하세요. 그러지 않으면 OwnChats는 페이지가 열린 주소를 자기 주소로 여겨서, 새 DM 링크가 대시보드 주소를 따라가요.
 
-Run other tools of your own behind the same sign-in? Set `APP_SWITCHER` under `vars` to a list of them, and the name top left opens a menu to move between them. Each entry has a letter `mark`, a `name`, a one-line `line` and an `https://` address in `href`; mark this copy with `"current": true`. For example: `"APP_SWITCHER": [{ "mark": "N", "name": "Notes", "line": "Notes and drafts", "href": "https://notes.example.com/" }, { "mark": "O", "name": "OwnChats", "line": "Comment to DM", "href": "https://chats.example.com/", "current": true }]`. Left out, the name links home as before.
+같은 로그인 뒤에 다른 내 도구도 쓰고 있다면? `vars`의 `APP_SWITCHER`에 그 목록을 넣으면, 왼쪽 위 이름이 그 사이를 오가는 메뉴로 바뀌어요. 항목마다 글자 `mark`, `name`, 한 줄 설명 `line`, `href`에 `https://` 주소가 있고, 이 복사본에는 `"current": true`를 표시하세요. 예: `"APP_SWITCHER": [{ "mark": "N", "name": "Notes", "line": "Notes and drafts", "href": "https://notes.example.com/" }, { "mark": "O", "name": "OwnChats", "line": "Comment to DM", "href": "https://chats.example.com/", "current": true }]`. 넣지 않으면 이름은 예전처럼 홈으로 가요.
 
-Those other tools can also link to and from a campaign. On a tool's entry, `"video": "https://videos.example.com/videos/{video}"` adds "Open in <name> ›" to a campaign's page with its video id in place of `{video}`, and `"guide": "https://lists.example.com/guides/{guide}"` with `"guideFrom": ["https://example.com/guides/"]` does the same for a campaign whose link starts with one of those addresses, taking the slug that follows. The other way, `/dashboard/campaigns/find?video=<id>` and `/dashboard/campaigns/find?guide=<slug>` open the one matching campaign, or the campaign list narrowed to the matches. Both need sign-in like every dashboard page.
+그 도구들은 캠페인과 서로 연결할 수도 있어요. 도구 항목에 `"video": "https://videos.example.com/videos/{video}"`를 넣으면 캠페인 페이지에 "<이름>에서 열기 ›"가 생기고 `{video}` 자리에 영상 id가 들어가요. `"guide": "https://lists.example.com/guides/{guide}"`와 `"guideFrom": ["https://example.com/guides/"]`를 넣으면, 링크가 그 주소 중 하나로 시작하는 캠페인에 같은 링크가 생기고 뒤따르는 slug를 가져가요. 반대 방향으로는 `/dashboard/campaigns/find?video=<id>`와 `/dashboard/campaigns/find?guide=<slug>`가 맞는 캠페인 하나를 열거나, 맞는 것만 추린 캠페인 목록을 열어요. 둘 다 다른 대시보드 페이지처럼 로그인이 필요해요.
 
-Once your own domain carries everything, you can turn off the `workers.dev` address. First make sure nothing still uses it: in your Meta app, the webhook callback URL (Instagram API, API setup, Configure webhooks) and the Privacy policy, Terms of Service and Data deletion URLs (App settings, Basic) must name your domain, and so must anything that calls `/api` or pulls `/export`, such as a Sheets `IMPORTDATA`. DM links sent before your domain was added keep the old address and stop working. Then set `workers_dev` to `false` in `wrangler.jsonc`, deploy, and remove the old address from both Access apps.
+내 도메인이 모든 것을 맡게 되면 `workers.dev` 주소를 끌 수 있어요. 먼저 아무것도 그 주소를 쓰지 않는지 확인하세요. Meta 앱의 웹훅 콜백 URL(Instagram API, API 설정, 웹훅 구성)과 개인정보처리방침, 서비스 약관, 데이터 삭제 URL(앱 설정, 기본 설정)이 내 도메인이어야 하고, `/api`를 부르거나 `/export`를 가져가는 것(시트의 `IMPORTDATA` 등)도 마찬가지예요. 도메인을 추가하기 전에 보낸 DM 링크는 예전 주소라서 작동하지 않게 돼요. 그다음 `wrangler.jsonc`에서 `workers_dev`를 `false`로 바꾸고 배포한 뒤, 두 Access 앱에서 예전 주소를 지우세요.
 
-Keep `ADMIN_PASSWORD` even though nobody types it any more: it encrypts the Meta token stored in the database. With either setting empty, the password sign-in works as before; tests and `npm run dev` leave both empty.
+이제 아무도 입력하지 않더라도 `ADMIN_PASSWORD`는 지우지 마세요. 데이터베이스에 저장된 Meta 토큰을 암호화하는 데 쓰여요. 두 설정 중 하나라도 비어 있으면 비밀번호 로그인이 예전처럼 작동하고, 테스트와 `npm run dev`는 둘 다 비워 둬요.
 
-## Costs and privacy
+## 비용과 개인정보
 
-OwnChats fits Cloudflare's free plan: one small Worker, one database, a check every minute. Your leads, comments and messages stay in your own Cloudflare database. Nothing is sent anywhere except to Meta, to reply and send DMs, to your lead webhook if you set one up, to your signup check address if you set one (only the random code), and to your alert and heartbeat URLs if you set them (alerts never name anyone). The activity log keeps 90 days; leads stay until you delete them.
+OwnChats는 Cloudflare 무료 플랜에 맞아요. 작은 Worker 하나, 데이터베이스 하나, 1분마다 한 번 확인. 리드, 댓글, 메시지는 내 Cloudflare 데이터베이스에만 있어요. 어디로도 보내지 않아요. 예외는 Meta(답글과 DM을 보내려고), 설정했다면 내 리드 웹훅, 설정했다면 내 가입 확인 주소(무작위 코드만), 설정했다면 내 알림과 하트비트 URL(알림에는 누구의 이름도 넣지 않아요)뿐이에요. 활동 기록은 90일 동안 보관하고, 리드는 내가 지울 때까지 남아요.
 
-## For developers
+## 개발자를 위해
 
-TypeScript on Cloudflare Workers with D1, no framework. `npm install`, then `npm run check` (types) and `npm test` (Vitest inside the Workers runtime, with a fake Meta client that enforces Meta's limits). `npm run dev` runs it locally with a `.dev.vars` file holding `ADMIN_PASSWORD`. The design and its reasons are in [docs/design.md](docs/design.md).
+TypeScript로 Cloudflare Workers와 D1 위에서 돌아가고, 프레임워크는 없어요. `npm install` 후 `npm run check`(타입), `npm test`(Workers 런타임 안에서 Vitest, Meta의 제한을 지키는 가짜 Meta 클라이언트 사용). `npm run dev`는 `ADMIN_PASSWORD`를 담은 `.dev.vars` 파일로 로컬에서 실행해요. 설계와 그 이유는 [docs/design.md](docs/design.md)에 있어요.
 
-## License
+## 라이선스
 
 [MIT](LICENSE)
